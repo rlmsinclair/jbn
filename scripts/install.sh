@@ -138,11 +138,9 @@ find_steam_dirs() {
     printf '%s\n' "${dirs[@]}" | sort -u
 }
 
-# Game directory names and their module files
-declare -A GAME_DIRS=(
-    ["ELDEN RING NIGHTREIGN"]="jbn-mod-nightreign"
-    ["It Takes Two"]="jbn-mod-it-takes-two"
-)
+# Game directory names and their module files (parallel arrays for bash 3.2)
+GAME_NAMES=("ELDEN RING NIGHTREIGN" "It Takes Two")
+GAME_MODULES=("jbn-mod-nightreign" "jbn-mod-it-takes-two")
 
 install_steam_hooks() {
     info "Searching for supported Steam games..."
@@ -151,11 +149,15 @@ install_steam_hooks() {
     while IFS= read -r steam_common; do
         [ -z "$steam_common" ] && continue
 
-        for game_dir in "${!GAME_DIRS[@]}"; do
+        local i=0
+        while [ "$i" -lt "${#GAME_NAMES[@]}" ]; do
+            local game_dir="${GAME_NAMES[$i]}"
+            local module_name="${GAME_MODULES[$i]}"
+            i=$((i + 1))
+
             local game_path="$steam_common/$game_dir"
             [ -d "$game_path" ] || continue
 
-            local module_name="${GAME_DIRS[$game_dir]}"
             info "Found: $game_dir"
 
             # Check for existing steam_api64
@@ -405,7 +407,10 @@ uninstall() {
     # Remove Steam hooks
     while IFS= read -r steam_common; do
         [ -z "$steam_common" ] && continue
-        for game_dir in "${!GAME_DIRS[@]}"; do
+        local i=0
+        while [ "$i" -lt "${#GAME_NAMES[@]}" ]; do
+            local game_dir="${GAME_NAMES[$i]}"
+            i=$((i + 1))
             local game_path="$steam_common/$game_dir"
             [ -d "$game_path" ] || continue
 
