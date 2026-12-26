@@ -78,6 +78,9 @@ int  jbn_nat_handle_reflect(jbn_nat_engine_t *engine,
                             const struct sockaddr *from, socklen_t fromlen,
                             const jbn_reflect_req_t *req);
 
+/* Tick pending punch operations (retransmit, timeout). Call from event loop. */
+void jbn_nat_tick(jbn_nat_engine_t *engine);
+
 const char *jbn_nat_type_str(jbn_nat_type_t type);
 
 #endif

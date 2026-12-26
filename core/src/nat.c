@@ -1,13 +1,16 @@
 #include "jbn/nat.h"
 #include "jbn/config.h"
+#include "jbn/platform.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#ifdef JBN_PLATFORM_HAS_POSIX
 #include <unistd.h>
-#include <time.h>
 #include <sys/socket.h>
 #include <arpa/inet.h>
+#endif
 
 struct jbn_nat_engine {
     jbn_dht_node_t  *dht;
@@ -37,21 +40,10 @@ struct jbn_nat_engine {
     int punch_count;
 };
 
-static uint64_t now_ms(void)
-{
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (uint64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
-}
-
 static uint64_t random_nonce(void)
 {
-    uint64_t nonce;
-    FILE *f = fopen("/dev/urandom", "rb");
-    if (f) {
-        fread(&nonce, sizeof(nonce), 1, f);
-        fclose(f);
-    }
+    uint64_t nonce = 0;
+    jbn_platform_random((uint8_t *)&nonce, sizeof(nonce));
     return nonce;
 }
 
@@ -245,16 +237,41 @@ int jbn_nat_process(jbn_nat_engine_t *engine)
 
 int jbn_nat_discover(jbn_nat_engine_t *engine)
 {
-    /* TODO: Select 5 random DHT peers from different /16 subnets and send reflect requests.
-     * For now, this is a stub that will be completed when DHT peer enumeration is integrated. */
     engine->reflects_sent = 0;
     engine->reflects_received = 0;
     memset(engine->reflects, 0, sizeof(engine->reflects));
 
-    /* Get DHT peers for reflect — this needs the DHT to have bootstrapped first */
-    /* Actual implementation sends JBN_REFLECT_REQ to selected peers */
+    struct sockaddr_in peers[JBN_NAT_REFLECT_COUNT];
+    int count = jbn_dht_get_reflect_peers(engine->dht, peers, JBN_NAT_REFLECT_COUNT);
 
-    return 0;
+    if (count <= 0) {
+        JBN_LOG_WARN("NAT discovery: no DHT peers available for reflection");
+        return -1;
+    }
+
+    JBN_LOG_INFO("NAT discovery: sending reflect requests to %d peers", count);
+
+    for (int i = 0; i < count; i++) {
+        /* Send reflect request to NAT port of this peer.
+         * Peer's DHT port is known; NAT port = DHT port + 2 (convention). */
+        struct sockaddr_in target = peers[i];
+        target.sin_port = htons(ntohs(peers[i].sin_port) + 2);
+
+        uint64_t nonce = random_nonce();
+        engine->reflects[i].nonce = nonce;
+        engine->reflects[i].received = 0;
+
+        jbn_reflect_req_t req = {
+            .magic = JBN_REFLECT_MAGIC,
+            .nonce = nonce,
+        };
+
+        sendto(engine->sock, &req, sizeof(req), 0,
+               (struct sockaddr *)&target, sizeof(target));
+        engine->reflects_sent++;
+    }
+
+    return count;
 }
 
 int jbn_nat_punch(jbn_nat_engine_t *engine,
@@ -298,6 +315,43 @@ int jbn_nat_punch(jbn_nat_engine_t *engine,
 const jbn_nat_info_t *jbn_nat_info(const jbn_nat_engine_t *engine)
 {
     return &engine->info;
+}
+
+void jbn_nat_tick(jbn_nat_engine_t *engine)
+{
+    uint64_t now = jbn_platform_time_ms();
+
+    for (int i = 0; i < engine->punch_count; i++) {
+        if (!engine->punches[i].active)
+            continue;
+
+        uint64_t elapsed = now - engine->punches[i].start_ms;
+
+        /* Timeout */
+        if (elapsed >= JBN_NAT_PUNCH_TIMEOUT_MS) {
+            engine->punches[i].active = 0;
+            JBN_LOG_WARN("NAT punch timed out after %d attempts",
+                         engine->punches[i].attempts);
+            if (engine->punches[i].cb)
+                engine->punches[i].cb(engine->punches[i].ctx, 0, NULL);
+            continue;
+        }
+
+        /* Retransmit at JBN_NAT_PUNCH_INTERVAL_MS intervals */
+        if (engine->punches[i].attempts < JBN_NAT_PUNCH_ATTEMPTS) {
+            uint64_t next_send = engine->punches[i].start_ms +
+                                 (uint64_t)engine->punches[i].attempts * JBN_NAT_PUNCH_INTERVAL_MS;
+            if (now >= next_send) {
+                jbn_punch_pkt_t pkt = { .magic = JBN_PUNCH_MAGIC };
+                memcpy(pkt.room_id, engine->punches[i].room_id, 20);
+
+                sendto(engine->sock, &pkt, sizeof(pkt), 0,
+                       (struct sockaddr *)&engine->punches[i].peer_addr,
+                       sizeof(engine->punches[i].peer_addr));
+                engine->punches[i].attempts++;
+            }
+        }
+    }
 }
 
 const char *jbn_nat_type_str(jbn_nat_type_t type)

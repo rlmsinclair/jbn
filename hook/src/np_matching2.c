@@ -2,6 +2,7 @@
 #include "detour.h"
 #include "jbn/ipc.h"
 #include "jbn/config.h"
+#include "jbn/platform.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -79,7 +80,11 @@ static int send_ipc_cmd(const char *json_str, char *resp_buf, size_t resp_size)
             jbn_ipc_msg_free(&msg);
             return 0;
         }
-        usleep(10000); /* 10ms */
+#ifdef JBN_PLATFORM_WINDOWS
+        Sleep(10);
+#else
+        usleep(10000);
+#endif
     }
 
     return -1;
@@ -89,8 +94,9 @@ static int send_ipc_cmd(const char *json_str, char *resp_buf, size_t resp_size)
 
 static int hook_initialize(void)
 {
-    /* Connect to daemon IPC */
-    ipc_client = jbn_ipc_client_create(JBN_IPC_SOCK_PATH);
+    char ipc_path[512];
+    jbn_config_path(ipc_path, sizeof(ipc_path), JBN_IPC_SOCK_NAME);
+    ipc_client = jbn_ipc_client_create(ipc_path);
     if (!ipc_client)
         return -1;
 

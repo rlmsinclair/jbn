@@ -1,4 +1,5 @@
 #include "jbn/identity.h"
+#include "jbn/platform.h"
 
 #include <stdio.h>
 #include <string.h>

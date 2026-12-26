@@ -330,6 +330,53 @@ int jbn_dht_good_nodes(const jbn_dht_node_t *node)
 
 int jbn_dht_total_nodes(const jbn_dht_node_t *node)
 {
-    /* jech/dht doesn't expose a total count easily, use good nodes as approximation */
     return jbn_dht_good_nodes(node);
+}
+
+int jbn_dht_get_reflect_peers(const jbn_dht_node_t *node,
+                               struct sockaddr_in *out, int max)
+{
+    struct sockaddr_in all[128];
+    int total = 128;
+    dht_get_nodes(all, &total, NULL, NULL);
+
+    if (total <= 0)
+        return 0;
+
+    /* Select peers from different /16 subnets for diverse reflection */
+    uint16_t seen_subnets[32];
+    int seen_count = 0;
+    int picked = 0;
+
+    for (int i = 0; i < total && picked < max; i++) {
+        uint16_t subnet = ntohs(*(uint16_t *)&all[i].sin_addr);
+        int dup = 0;
+        for (int j = 0; j < seen_count; j++) {
+            if (seen_subnets[j] == subnet) {
+                dup = 1;
+                break;
+            }
+        }
+        if (!dup) {
+            out[picked++] = all[i];
+            if (seen_count < 32)
+                seen_subnets[seen_count++] = subnet;
+        }
+    }
+
+    /* If we couldn't find enough diverse peers, fill with any remaining */
+    for (int i = 0; i < total && picked < max; i++) {
+        int already = 0;
+        for (int j = 0; j < picked; j++) {
+            if (all[i].sin_addr.s_addr == out[j].sin_addr.s_addr &&
+                all[i].sin_port == out[j].sin_port) {
+                already = 1;
+                break;
+            }
+        }
+        if (!already)
+            out[picked++] = all[i];
+    }
+
+    return picked;
 }

@@ -10,13 +10,20 @@
 #define JBN_P2P_PORT        6882
 #define JBN_NAT_PORT        6883
 
-#define JBN_IPC_SOCK_PATH   "/data/jbn/jbn.sock"
-#define JBN_DATA_DIR        "/data/jbn"
-#define JBN_NODES_PATH      "/data/jbn/nodes.dat"
-#define JBN_IDENTITY_PATH   "/data/jbn/identity.key"
-#define JBN_MODULES_DIR     "/data/jbn/modules"
-#define JBN_CONFIG_PATH     "/data/jbn/config.json"
-#define JBN_LOG_PATH        "/data/jbn/jbn.log"
+/*
+ * Paths are resolved at runtime via jbn_platform_data_dir().
+ * These filenames are appended to the platform-specific data directory:
+ *   PS5:     /data/jbn/
+ *   macOS:   ~/Library/Application Support/jbn/
+ *   Linux:   ~/.local/share/jbn/
+ *   Windows: %APPDATA%/jbn/
+ */
+#define JBN_IPC_SOCK_NAME   "jbn.sock"
+#define JBN_NODES_NAME      "nodes.dat"
+#define JBN_IDENTITY_NAME   "identity.key"
+#define JBN_MODULES_NAME    "modules"
+#define JBN_CONFIG_NAME     "config.json"
+#define JBN_LOG_NAME        "jbn.log"
 
 #define JBN_DHT_NAMESPACE   "jbn:v1"
 #define JBN_DHT_REANNOUNCE_INTERVAL  900   /* 15 minutes */
@@ -54,8 +61,11 @@ typedef struct jbn_config {
     char bootstrap_nodes[2048];
 } jbn_config_t;
 
-int jbn_config_load(jbn_config_t *cfg, const char *path);
-int jbn_config_save(const jbn_config_t *cfg, const char *path);
+int  jbn_config_load(jbn_config_t *cfg, const char *path);
+int  jbn_config_save(const jbn_config_t *cfg, const char *path);
 void jbn_config_defaults(jbn_config_t *cfg);
+
+/* Build a full path: <data_dir>/<name>. Caller provides buffer. */
+void jbn_config_path(char *out, size_t out_len, const char *name);
 
 #endif

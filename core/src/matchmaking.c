@@ -1,10 +1,10 @@
 #include "jbn/matchmaking.h"
 #include "jbn/config.h"
+#include "jbn/platform.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 
 struct jbn_matchmaking {
     jbn_dht_node_t  *dht;
@@ -41,11 +41,7 @@ void jbn_mm_destroy(jbn_matchmaking_t *mm)
 
 static void generate_room_id(uint8_t room_id[JBN_ROOM_ID_SIZE])
 {
-    FILE *f = fopen("/dev/urandom", "rb");
-    if (f) {
-        fread(room_id, 1, JBN_ROOM_ID_SIZE, f);
-        fclose(f);
-    }
+    jbn_platform_random(room_id, JBN_ROOM_ID_SIZE);
 }
 
 int jbn_mm_create_room(jbn_matchmaking_t *mm, const char *title_id,

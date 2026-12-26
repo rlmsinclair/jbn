@@ -36,6 +36,8 @@ int               jbn_ipc_server_send(jbn_ipc_server_t *srv, int client_fd,
                                       uint32_t seq, const char *json);
 int               jbn_ipc_server_broadcast(jbn_ipc_server_t *srv,
                                            const char *json);
+int               jbn_ipc_server_get_client_fds(const jbn_ipc_server_t *srv,
+                                                 int *fds, int max);
 
 /* Client (hook/app side) */
 jbn_ipc_client_t *jbn_ipc_client_create(const char *sock_path);

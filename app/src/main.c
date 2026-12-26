@@ -1,10 +1,14 @@
 #include "jbn/ipc.h"
 #include "jbn/config.h"
+#include "jbn/platform.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#ifdef JBN_PLATFORM_HAS_POSIX
 #include <unistd.h>
+#endif
 
 #ifdef JBN_HAS_SDL
 #include <SDL2/SDL.h>
@@ -51,7 +55,9 @@ static jbn_app_t app;
 
 static int app_connect_daemon(void)
 {
-    app.ipc = jbn_ipc_client_create(JBN_IPC_SOCK_PATH);
+    char ipc_path[512];
+    jbn_config_path(ipc_path, sizeof(ipc_path), JBN_IPC_SOCK_NAME);
+    app.ipc = jbn_ipc_client_create(ipc_path);
     if (!app.ipc)
         return -1;
 
@@ -79,7 +85,11 @@ static int app_request_status(void)
             jbn_ipc_msg_free(&msg);
             return 0;
         }
+#ifdef JBN_PLATFORM_WINDOWS
+        Sleep(10);
+#else
         usleep(10000);
+#endif
     }
 
     return -1;

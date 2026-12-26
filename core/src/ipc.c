@@ -1,14 +1,23 @@
 #include "jbn/ipc.h"
 #include "jbn/config.h"
+#include "jbn/platform.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
 #include <errno.h>
+
+#ifdef JBN_PLATFORM_HAS_POSIX
+#include <unistd.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <fcntl.h>
+#endif
+
+#ifdef JBN_PLATFORM_WINDOWS
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#endif
 
 #define MAX_IPC_CLIENTS 8
 
@@ -239,6 +248,16 @@ int jbn_ipc_server_broadcast(jbn_ipc_server_t *srv, const char *json)
         }
     }
     return sent;
+}
+
+int jbn_ipc_server_get_client_fds(const jbn_ipc_server_t *srv, int *fds, int max)
+{
+    int count = 0;
+    for (int i = 0; i < MAX_IPC_CLIENTS && count < max; i++) {
+        if (srv->client_fds[i] >= 0)
+            fds[count++] = srv->client_fds[i];
+    }
+    return count;
 }
 
 /* --- Client --- */

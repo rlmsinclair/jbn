@@ -1,4 +1,5 @@
 #include "jbn/config.h"
+#include "jbn/platform.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -78,4 +79,10 @@ int jbn_config_save(const jbn_config_t *cfg, const char *path)
     int rc = json_dump_file(root, path, JSON_INDENT(2));
     json_decref(root);
     return rc;
+}
+
+void jbn_config_path(char *out, size_t out_len, const char *name)
+{
+    const char *dir = jbn_platform_data_dir();
+    snprintf(out, out_len, "%s%s%s", dir, JBN_PATH_SEP, name);
 }

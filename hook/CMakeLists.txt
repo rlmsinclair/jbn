@@ -10,6 +10,7 @@ target_include_directories(jbn-hook PRIVATE
 )
 
 target_link_libraries(jbn-hook PRIVATE
+    jbn-core
     jansson
 )
 

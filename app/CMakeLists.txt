@@ -2,12 +2,8 @@ add_executable(jbn-app
     src/main.c
 )
 
-target_include_directories(jbn-app PRIVATE
-    ${CMAKE_SOURCE_DIR}/core/include
-)
-
 target_link_libraries(jbn-app PRIVATE
-    jansson
+    jbn-core
 )
 
 # SDL2 is optional — build with -DJBN_HAS_SDL=ON when targeting PS5

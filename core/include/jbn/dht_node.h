@@ -74,4 +74,10 @@ int  jbn_dht_search(jbn_dht_node_t *node, const uint8_t info_hash[20],
 int  jbn_dht_good_nodes(const jbn_dht_node_t *node);
 int  jbn_dht_total_nodes(const jbn_dht_node_t *node);
 
+/* Get peers from routing table for NAT reflection.
+ * Tries to select peers from different /16 subnets.
+ * Returns number of peers written to out. */
+int  jbn_dht_get_reflect_peers(const jbn_dht_node_t *node,
+                                struct sockaddr_in *out, int max);
+
 #endif

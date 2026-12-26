@@ -4,11 +4,29 @@ project(jbn C)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 
-option(JBN_BUILD_DAEMON "Build jbn-daemon" ON)
-option(JBN_BUILD_HOOK "Build jbn-hook" ON)
-option(JBN_BUILD_APP "Build jbn-app" ON)
-option(JBN_BUILD_MODULES "Build game modules" ON)
+# Detect target platform
+if(CMAKE_SYSTEM_NAME STREQUAL "Prospero" OR PS5_BUILD)
+    set(JBN_TARGET_PS5 ON)
+    message(STATUS "JBN: targeting PS5 (Prospero)")
+else()
+    set(JBN_TARGET_HOST ON)
+    message(STATUS "JBN: targeting host (${CMAKE_SYSTEM_NAME})")
+endif()
 
+# Build options
+option(JBN_BUILD_DAEMON  "Build jbn-daemon"  ON)
+option(JBN_BUILD_APP     "Build jbn-app"     ON)
+
+# Hook and modules are PS5-only (they inject into game processes)
+if(JBN_TARGET_PS5)
+    option(JBN_BUILD_HOOK    "Build jbn-hook (PS5 only)"    ON)
+    option(JBN_BUILD_MODULES "Build game modules (PS5 only)" ON)
+else()
+    set(JBN_BUILD_HOOK OFF)
+    set(JBN_BUILD_MODULES OFF)
+endif()
+
+# Core library (portable)
 add_subdirectory(core)
 
 if(JBN_BUILD_DAEMON)
