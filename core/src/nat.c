@@ -2,11 +2,11 @@
 #include "jbn/config.h"
 #include "jbn/platform.h"
 
-#include <dht/dht.h>
-
 #include <stdio.h>
+#include <dht/dht.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #ifdef JBN_PLATFORM_HAS_POSIX
 #include <unistd.h>
@@ -490,7 +490,7 @@ int jbn_nat_punch(jbn_nat_engine_t *engine,
     engine->punches[slot].cb = cb;
     engine->punches[slot].ctx = ctx;
     engine->punches[slot].attempts = 0;
-    engine->punches[slot].start_ms = now_ms();
+    engine->punches[slot].start_ms = jbn_platform_time_ms();
 
     /* Send first punch packet immediately */
     jbn_punch_pkt_t pkt = { .magic = JBN_PUNCH_MAGIC };

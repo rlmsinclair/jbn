@@ -31,6 +31,16 @@ if(JBN_TARGET_HOST)
     option(JBN_BUILD_PC "Build PC crossplay components" ON)
 endif()
 
+# System dependency paths (must be before add_subdirectory so all targets inherit)
+if(APPLE AND EXISTS /opt/homebrew)
+    if(EXISTS /opt/homebrew/opt/mbedtls@3)
+        include_directories(BEFORE /opt/homebrew/opt/mbedtls@3/include)
+        link_directories(/opt/homebrew/opt/mbedtls@3/lib)
+    endif()
+    include_directories(/opt/homebrew/include)
+    link_directories(/opt/homebrew/lib)
+endif()
+
 # Core library (portable)
 add_subdirectory(core)
 

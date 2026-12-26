@@ -29,14 +29,30 @@ if(JBN_ENABLE_DTLS)
     target_compile_definitions(jbn-core PUBLIC JBN_HAS_DTLS=1)
 endif()
 
-# Core dependencies (available via pacbrew on PS5, system packages on host)
+# --- jech/dht (vendored in third_party/) ---
+add_library(dht STATIC ${CMAKE_SOURCE_DIR}/third_party/dht/dht.c)
+target_include_directories(dht PUBLIC ${CMAKE_SOURCE_DIR}/third_party)
+target_compile_definitions(dht PRIVATE HAVE_MEMMEM=1)
+if(APPLE)
+    target_compile_definitions(dht PRIVATE __APPLE__=1)
+elseif(WIN32)
+    target_link_libraries(dht PUBLIC ws2_32)
+endif()
+
+find_library(JANSSON_LIB jansson HINTS /opt/homebrew/lib)
+find_library(ENET_LIB enet HINTS /opt/homebrew/lib)
+find_library(MBEDTLS_LIB mbedtls HINTS /opt/homebrew/opt/mbedtls@3/lib /opt/homebrew/lib)
+find_library(MBEDX509_LIB mbedx509 HINTS /opt/homebrew/opt/mbedtls@3/lib /opt/homebrew/lib)
+find_library(MBEDCRYPTO_LIB mbedcrypto HINTS /opt/homebrew/opt/mbedtls@3/lib /opt/homebrew/lib)
+
+# Core dependencies
 target_link_libraries(jbn-core PUBLIC
     dht
-    enet
-    mbedtls
-    mbedx509
-    mbedcrypto
-    jansson
+    ${ENET_LIB}
+    ${MBEDTLS_LIB}
+    ${MBEDX509_LIB}
+    ${MBEDCRYPTO_LIB}
+    ${JANSSON_LIB}
 )
 
 # Optional Opus codec for voice chat

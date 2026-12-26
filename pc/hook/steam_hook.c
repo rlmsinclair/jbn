@@ -727,7 +727,7 @@ static const char * JBN_CALL mm_GetLobbyMemberData(void *self,
     CSteamID lobby_id, CSteamID user_id, const char *key)
 {
     (void)self;
-    jbn_cached_lobby_t *lobby = find_cached_lobby(lobby_id);
+    jbn_cached_lobby_t *lobby = find_lobby(lobby_id);
     if (!lobby)
         return "";
     for (int i = 0; i < lobby->member_count; i++) {

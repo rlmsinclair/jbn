@@ -12,8 +12,55 @@
 #include <arpa/inet.h>
 #include <netdb.h>
 
+#include <fcntl.h>
+
 #include <dht/dht.h>
 #include <mbedtls/sha1.h>
+
+/* ------------------------------------------------------------------ */
+/* jech/dht required application callbacks                            */
+/* ------------------------------------------------------------------ */
+
+int dht_sendto(int sockfd, const void *buf, int len, int flags,
+               const struct sockaddr *to, int tolen)
+{
+    return (int)sendto(sockfd, buf, len, flags, to, tolen);
+}
+
+int dht_blacklisted(const struct sockaddr *sa, int salen)
+{
+    (void)sa; (void)salen;
+    return 0;
+}
+
+void dht_hash(void *hash_return, int hash_size,
+              const void *v1, int len1,
+              const void *v2, int len2,
+              const void *v3, int len3)
+{
+    mbedtls_sha1_context ctx;
+    uint8_t digest[20];
+    mbedtls_sha1_init(&ctx);
+    mbedtls_sha1_starts(&ctx);
+    if (len1 > 0) mbedtls_sha1_update(&ctx, v1, len1);
+    if (len2 > 0) mbedtls_sha1_update(&ctx, v2, len2);
+    if (len3 > 0) mbedtls_sha1_update(&ctx, v3, len3);
+    mbedtls_sha1_finish(&ctx, digest);
+    mbedtls_sha1_free(&ctx);
+    int n = hash_size < 20 ? hash_size : 20;
+    memcpy(hash_return, digest, n);
+    if (hash_size > 20)
+        memset((uint8_t *)hash_return + 20, 0, hash_size - 20);
+}
+
+int dht_random_bytes(void *buf, size_t size)
+{
+    int fd = open("/dev/urandom", O_RDONLY);
+    if (fd < 0) return -1;
+    ssize_t r = read(fd, buf, size);
+    close(fd);
+    return r == (ssize_t)size ? 0 : -1;
+}
 
 struct jbn_dht_node {
     int                 sock;

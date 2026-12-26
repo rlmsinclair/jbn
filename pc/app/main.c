@@ -22,6 +22,8 @@
 
 #include "jbn/platform.h"
 #include "jbn/config.h"
+#include "jbn/protocol.h"
+#include "jbn/relay.h"
 #include "jbn/ipc.h"
 #include "jbn/identity.h"
 

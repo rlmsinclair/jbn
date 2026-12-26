@@ -46,7 +46,7 @@ typedef struct jbn_daemon {
     jbn_transport_t   *transport;
     jbn_ipc_server_t  *ipc;
     jbn_matchmaking_t *mm;
-    jbn_relay_ctx_t   *relay;
+    jbn_relay_t       *relay;
     jbn_mdns_t        *mdns;
 
     /* Resolved paths */
@@ -402,7 +402,7 @@ int main(int argc, char *argv[])
     }
 
     /* Relay */
-    d.relay = jbn_relay_create(d.dht, d.transport, d.config.relay_bw_cap);
+    d.relay = jbn_relay_create(d.dht, &d.identity, &d.config);
     if (!d.relay) {
         JBN_LOG_WARN("Failed to create relay context (non-fatal)");
     } else if (d.config.relay_enabled) {

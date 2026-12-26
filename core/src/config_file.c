@@ -165,7 +165,7 @@ jbn_config_file_t jbn_config_file_defaults(void)
 
     /* [relay] */
     cfg.relay_enabled      = 0;
-    cfg.relay_max_sessions = JBN_RELAY_MAX_SESSIONS;
+    cfg.relay_max_sessions = 32;
     cfg.relay_bw_cap_kbps  = 128;
 
     /* [identity] */

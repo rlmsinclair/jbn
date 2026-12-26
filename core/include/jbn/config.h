@@ -1,6 +1,8 @@
 #ifndef JBN_CONFIG_H
 #define JBN_CONFIG_H
 
+#include <stddef.h>
+
 #define JBN_VERSION_MAJOR 0
 #define JBN_VERSION_MINOR 1
 #define JBN_VERSION_PATCH 0
