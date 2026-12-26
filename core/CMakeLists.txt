@@ -1,6 +1,7 @@
 add_library(jbn-core STATIC
     src/platform.c
     src/config.c
+    src/config_file.c
     src/identity.c
     src/dht_node.c
     src/nat.c
@@ -8,6 +9,9 @@ add_library(jbn-core STATIC
     src/ipc.c
     src/matchmaking.c
     src/relay.c
+    src/module_dist.c
+    src/abuse.c
+    src/mdns.c
 )
 
 target_include_directories(jbn-core PUBLIC include)

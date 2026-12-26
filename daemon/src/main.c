@@ -1,5 +1,6 @@
 #include "jbn/platform.h"
 #include "jbn/config.h"
+#include "jbn/config_file.h"
 #include "jbn/identity.h"
 #include "jbn/dht_node.h"
 #include "jbn/nat.h"
@@ -7,6 +8,7 @@
 #include "jbn/ipc.h"
 #include "jbn/matchmaking.h"
 #include "jbn/relay.h"
+#include "jbn/mdns.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,6 +31,7 @@ static void sighandler(int sig)
 
 typedef struct jbn_daemon {
     jbn_config_t       config;
+    jbn_config_file_t  file_config;
     jbn_identity_t     identity;
     jbn_dht_node_t    *dht;
     jbn_nat_engine_t  *nat;
@@ -36,19 +39,42 @@ typedef struct jbn_daemon {
     jbn_ipc_server_t  *ipc;
     jbn_matchmaking_t *mm;
     jbn_relay_ctx_t   *relay;
+    jbn_mdns_t        *mdns;
 
     /* Resolved paths */
+    char path_conf[512];
     char path_config[512];
     char path_identity[512];
     char path_nodes[512];
     char path_modules[512];
     char path_ipc[512];
+    char path_log[512];
 
     uint64_t last_node_save;
     uint64_t last_nat_check;
     uint64_t last_dht_announce;
     uint64_t last_relay_announce;
+    uint64_t last_mdns_announce;
 } jbn_daemon_t;
+
+static void on_mdns_peer(void *ctx, const jbn_mdns_peer_t *peer)
+{
+    jbn_daemon_t *d = ctx;
+
+    char hex[41];
+    for (int i = 0; i < JBN_NODE_ID_SIZE; i++)
+        snprintf(hex + i * 2, 3, "%02x", peer->node_id[i]);
+
+    char ip[INET_ADDRSTRLEN] = {0};
+    inet_ntop(AF_INET, &peer->addr.sin_addr, ip, sizeof(ip));
+
+    JBN_LOG_INFO("mDNS: discovered LAN peer %s at %s:%d",
+                 hex, ip, (int)peer->dht_port);
+
+    /* Ping the peer so the DHT adds it to the routing table */
+    jbn_dht_ping_node(d->dht, (const struct sockaddr *)&peer->addr,
+                      sizeof(peer->addr));
+}
 
 static void handle_ipc_msg(void *ctx, int client_fd, const jbn_ipc_msg_t *msg)
 {
@@ -216,11 +242,36 @@ static void handle_ipc_msg(void *ctx, int client_fd, const jbn_ipc_msg_t *msg)
 
 static void resolve_paths(jbn_daemon_t *d)
 {
+    jbn_config_path(d->path_conf,     sizeof(d->path_conf),     "jbn.conf");
     jbn_config_path(d->path_config,   sizeof(d->path_config),   JBN_CONFIG_NAME);
     jbn_config_path(d->path_identity, sizeof(d->path_identity), JBN_IDENTITY_NAME);
     jbn_config_path(d->path_nodes,    sizeof(d->path_nodes),    JBN_NODES_NAME);
     jbn_config_path(d->path_modules,  sizeof(d->path_modules),  JBN_MODULES_NAME);
     jbn_config_path(d->path_ipc,      sizeof(d->path_ipc),      JBN_IPC_SOCK_NAME);
+    jbn_config_path(d->path_log,      sizeof(d->path_log),      JBN_LOG_NAME);
+}
+
+/*
+ * Apply INI file_config values into the legacy jbn_config_t struct so that
+ * subsystems that consume jbn_config_t see the INI-driven values.
+ */
+static void sync_config_from_file(jbn_daemon_t *d)
+{
+    const jbn_config_file_t *fc = &d->file_config;
+
+    d->config.dht_port      = fc->dht_port;
+    d->config.p2p_port      = fc->enet_port;
+    d->config.nat_port      = fc->nat_port;
+    d->config.relay_enabled = fc->relay_enabled;
+    d->config.relay_bw_cap  = fc->relay_bw_cap_kbps * 128; /* Kbps -> B/s */
+    d->config.auto_inject   = fc->auto_update;
+    snprintf(d->config.bootstrap_nodes, sizeof(d->config.bootstrap_nodes),
+             "%s", fc->nodes);
+
+    /* Override identity and module paths from INI if non-default */
+    jbn_config_path(d->path_identity, sizeof(d->path_identity), fc->key_file);
+    jbn_config_path(d->path_modules,  sizeof(d->path_modules),  fc->modules_dir);
+    jbn_config_path(d->path_log,      sizeof(d->path_log),      fc->log_file);
 }
 
 static void ensure_data_dirs(void)
@@ -251,7 +302,18 @@ int main(int argc, char *argv[])
     memset(&d, 0, sizeof(d));
     resolve_paths(&d);
 
+    /* Load legacy JSON config as baseline, then overlay INI file values */
     jbn_config_load(&d.config, d.path_config);
+
+    if (jbn_config_file_load(d.path_conf, &d.file_config) == 0) {
+        JBN_LOG_INFO("Loaded config from %s", d.path_conf);
+    } else {
+        JBN_LOG_INFO("No jbn.conf found, using defaults (writing template to %s)",
+                     d.path_conf);
+        d.file_config = jbn_config_file_defaults();
+        jbn_config_file_save(d.path_conf, &d.file_config);
+    }
+    sync_config_from_file(&d);
 
     if (jbn_identity_load_or_create(&d.identity, d.path_identity) != 0) {
         JBN_LOG_ERROR("Failed to initialize identity");
@@ -312,6 +374,17 @@ int main(int argc, char *argv[])
         JBN_LOG_INFO("Relay enabled (bw cap: %d B/s)", d.config.relay_bw_cap);
     }
 
+    /* mDNS LAN discovery */
+    d.mdns = jbn_mdns_create(d.config.dht_port, d.identity.node_id);
+    if (d.mdns) {
+        jbn_mdns_browse(d.mdns, on_mdns_peer, &d);
+        jbn_mdns_announce(d.mdns);
+        d.last_mdns_announce = jbn_platform_time_s();
+        JBN_LOG_INFO("mDNS LAN discovery active on port %d", JBN_MDNS_PORT);
+    } else {
+        JBN_LOG_WARN("mDNS: failed to create context (non-fatal)");
+    }
+
     jbn_nat_discover(d.nat);
     d.last_nat_check = jbn_platform_time_s();
 
@@ -326,8 +399,8 @@ int main(int argc, char *argv[])
      * Polls: DHT socket, NAT socket, IPC listener + all IPC client fds.
      */
     while (running) {
-        /* Build pollfd array dynamically to include IPC clients */
-        struct pollfd fds[3 + 8]; /* 3 fixed + up to 8 IPC clients */
+        /* Build pollfd array dynamically to include IPC clients + mDNS */
+        struct pollfd fds[4 + 8]; /* 4 fixed + up to 8 IPC clients */
         int nfds = 0;
 
         int dht_idx = nfds;
@@ -344,6 +417,14 @@ int main(int argc, char *argv[])
         fds[nfds].fd = jbn_ipc_server_fd(d.ipc);
         fds[nfds].events = POLLIN;
         nfds++;
+
+        int mdns_idx = -1;
+        if (d.mdns && jbn_mdns_get_fd(d.mdns) >= 0) {
+            mdns_idx = nfds;
+            fds[nfds].fd = jbn_mdns_get_fd(d.mdns);
+            fds[nfds].events = POLLIN;
+            nfds++;
+        }
 
         /* Add IPC client fds */
         int ipc_client_fds[8];
@@ -371,6 +452,9 @@ int main(int argc, char *argv[])
                 if (fds[ipc_clients_start + i].revents & POLLIN)
                     jbn_ipc_server_process(d.ipc, ipc_client_fds[i]);
             }
+
+            if (mdns_idx >= 0 && (fds[mdns_idx].revents & POLLIN))
+                jbn_mdns_tick(d.mdns);
         }
 
         /* Tick DHT even when no data arrives */
@@ -408,11 +492,17 @@ int main(int argc, char *argv[])
             jbn_relay_announce(d.relay);
             d.last_relay_announce = now;
         }
+
+        if (d.mdns && now - d.last_mdns_announce >= JBN_MDNS_REANNOUNCE_S) {
+            jbn_mdns_announce(d.mdns);
+            d.last_mdns_announce = now;
+        }
     }
 
     JBN_LOG_INFO("Shutting down");
 
     jbn_dht_save_nodes(d.dht, d.path_nodes);
+    jbn_mdns_destroy(d.mdns);
     jbn_relay_destroy(d.relay);
     jbn_mm_destroy(d.mm);
     jbn_ipc_server_destroy(d.ipc);

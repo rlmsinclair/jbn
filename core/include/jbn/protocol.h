@@ -47,6 +47,12 @@ typedef enum jbn_msg_type {
     JBN_MSG_RELAY_ACCEPT     = 0x51,
     JBN_MSG_RELAY_DATA       = 0x52,
     JBN_MSG_RELAY_DISCONNECT = 0x53,
+
+    /* Module distribution (DHT-based module download) */
+    JBN_MSG_MODULE_REQUEST   = 0x60,  /* Request module from peer */
+    JBN_MSG_MODULE_META      = 0x61,  /* Module metadata response (JSON) */
+    JBN_MSG_MODULE_CHUNK     = 0x62,  /* Module data chunk */
+    JBN_MSG_MODULE_COMPLETE  = 0x63,  /* Transfer complete acknowledgment */
 } jbn_msg_type_t;
 
 /* Common header for all control messages */
@@ -148,6 +154,24 @@ typedef struct jbn_msg_relay_disconnect {
     uint8_t  session_token[8];  /* Session identifier */
     uint8_t  reason;            /* 0=normal, 1=timeout, 2=bw_exceeded, 3=error */
 } __attribute__((packed)) jbn_msg_relay_disconnect_t;
+
+/* --- Module distribution payloads --- */
+
+typedef struct jbn_msg_module_request {
+    char     title_id[16];
+    char     version[16];
+} __attribute__((packed)) jbn_msg_module_request_t;
+
+typedef struct jbn_msg_module_chunk {
+    uint32_t offset;      /* Byte offset into the module file */
+    uint16_t chunk_len;   /* Length of this chunk's data (follows struct) */
+    /* Followed by chunk_len bytes of module data */
+} __attribute__((packed)) jbn_msg_module_chunk_t;
+
+typedef struct jbn_msg_module_complete {
+    char     title_id[16];
+    uint32_t total_size;  /* Total file size for verification */
+} __attribute__((packed)) jbn_msg_module_complete_t;
 
 /* Helper functions */
 static inline void jbn_msg_init(jbn_msg_header_t *hdr, jbn_msg_type_t type,

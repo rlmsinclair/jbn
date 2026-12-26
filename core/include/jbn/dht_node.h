@@ -70,6 +70,11 @@ int  jbn_dht_announce(jbn_dht_node_t *node, const uint8_t info_hash[20],
 int  jbn_dht_search(jbn_dht_node_t *node, const uint8_t info_hash[20],
                     jbn_dht_search_cb cb, void *ctx);
 
+/* Ping a node at the given address to add it to the routing table.
+ * Used by mDNS LAN discovery to seed DHT with local peers. */
+int  jbn_dht_ping_node(jbn_dht_node_t *node,
+                       const struct sockaddr *addr, socklen_t addrlen);
+
 /* Get routing table stats */
 int  jbn_dht_good_nodes(const jbn_dht_node_t *node);
 int  jbn_dht_total_nodes(const jbn_dht_node_t *node);

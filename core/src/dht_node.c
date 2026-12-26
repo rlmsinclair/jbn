@@ -320,6 +320,15 @@ int jbn_dht_search(jbn_dht_node_t *node, const uint8_t info_hash[20],
     return dht_search(info_hash, 0, AF_INET, dht_callback, node);
 }
 
+int jbn_dht_ping_node(jbn_dht_node_t *node,
+                      const struct sockaddr *addr, socklen_t addrlen)
+{
+    if (!node->running)
+        return -1;
+    dht_ping_node(addr, addrlen);
+    return 0;
+}
+
 int jbn_dht_good_nodes(const jbn_dht_node_t *node)
 {
     struct sockaddr_in sins[256];
