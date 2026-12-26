@@ -93,25 +93,47 @@ make -j$(nproc)
 
 Outputs: `jbn-daemon.elf`, `jbn-pc`, `steam_api64.so`/`.dll`, game module `.dylib`/`.dll` files.
 
-## Installation
+## Quick install
+
+### PC (macOS / Linux)
+
+```bash
+curl -sL https://raw.githubusercontent.com/rlmsinclair/jbn/main/scripts/install.sh | bash
+```
+
+Downloads the latest release, installs to `~/.jbn`, auto-detects supported Steam games, and sets up the hook proxy.
+
+### PC (Windows)
+
+```powershell
+irm https://raw.githubusercontent.com/rlmsinclair/jbn/main/scripts/install.ps1 | iex
+```
+
+Downloads the latest release, installs to `%APPDATA%\jbn`, finds Steam games, installs the DLL proxy, and adds a Start Menu shortcut.
 
 ### PS5
 
-1. FTP the built files to `/data/jbn/` on the PS5
-2. Load `jbn-daemon.elf` via Payload Manager
-3. Launch a game — the hook auto-detects the title and loads the right module
+```bash
+curl -sL https://raw.githubusercontent.com/rlmsinclair/jbn/main/scripts/install.sh | bash -s -- --ps5 <PS5_IP>
+```
 
-### PC crossplay
+Downloads the PS5 release and uploads everything to `/data/jbn/` via FTP. Then load `jbn-daemon.elf` via Payload Manager.
 
-1. In the game's Steam directory, rename `steam_api64.dll` to `steam_api64_v.dll`
-2. Drop JBN's `steam_api64.dll` proxy in its place
-3. Start `jbn-daemon`, then launch the game through Steam
+### Uninstall
 
-See [docs/USAGE.md](docs/USAGE.md) for detailed instructions.
+```bash
+# macOS / Linux
+~/.jbn/scripts/install.sh --uninstall
 
-## Downloads
+# Windows
+& "$env:APPDATA\jbn\scripts\install.ps1" -Uninstall
+```
 
-Pre-built binaries are available on the [Releases](../../releases) page.
+Removes JBN and restores original Steam DLLs.
+
+### Manual install
+
+Pre-built binaries are also available on the [Releases](../../releases) page. See [docs/USAGE.md](docs/USAGE.md) for manual setup instructions.
 
 ## Project structure
 
