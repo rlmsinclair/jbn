@@ -87,10 +87,13 @@ download_release() {
     tar xzf "$tmpfile" -C "$INSTALL_DIR" --strip-components=1
     rm -f "$tmpfile"
 
-    # Move binaries into bin/
+    # Move binaries into bin/ and normalize names
     for f in jbn-daemon jbn-daemon.elf jbn-pc; do
         [ -f "$INSTALL_DIR/$f" ] && mv "$INSTALL_DIR/$f" "$INSTALL_DIR/bin/"
     done
+    # Rename .elf to plain name on PC platforms
+    [ -f "$INSTALL_DIR/bin/jbn-daemon.elf" ] && [ ! -f "$INSTALL_DIR/bin/jbn-daemon" ] && \
+        mv "$INSTALL_DIR/bin/jbn-daemon.elf" "$INSTALL_DIR/bin/jbn-daemon"
     # Move hook lib
     [ -f "$INSTALL_DIR/$HOOK_LIB" ] && mv "$INSTALL_DIR/$HOOK_LIB" "$INSTALL_DIR/bin/"
     # Move modules
