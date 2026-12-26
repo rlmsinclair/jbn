@@ -32,6 +32,7 @@
     static HMODULE real_steam_dll;
 #else
     #include <dlfcn.h>
+    #include <dirent.h>
     static void *real_steam_dll;
 #endif
 
@@ -109,22 +110,40 @@ static void load_game_module(void)
     char path[512];
     jbn_config_path(path, sizeof(path), JBN_MODULES_NAME);
 
-    /* TODO: scan for <title_id>.dll in the modules directory.
-     * For now we try "game_module.dll" as a default. */
     char module_path[600];
-    snprintf(module_path, sizeof(module_path), "%s%s%s",
-             path, JBN_PATH_SEP, "game_module.dll");
 
 #ifdef JBN_PLATFORM_WINDOWS
-    game_module_dll = LoadLibraryA(module_path);
-    if (game_module_dll) {
-        JBN_LOG_INFO("steam proxy: loaded game module '%s'", module_path);
+    /* Scan modules directory for any .dll file */
+    WIN32_FIND_DATAA fd;
+    char pattern[600];
+    snprintf(pattern, sizeof(pattern), "%s%s*.dll", path, JBN_PATH_SEP);
+    HANDLE hFind = FindFirstFileA(pattern, &fd);
+    if (hFind != INVALID_HANDLE_VALUE) {
+        snprintf(module_path, sizeof(module_path), "%s%s%s",
+                 path, JBN_PATH_SEP, fd.cFileName);
+        game_module_dll = LoadLibraryA(module_path);
+        if (game_module_dll)
+            JBN_LOG_INFO("steam proxy: loaded game module '%s'", module_path);
+        FindClose(hFind);
     }
 #else
-    snprintf(module_path, sizeof(module_path), "%s/%s", path, "game_module.so");
-    game_module_dll = dlopen(module_path, RTLD_NOW);
-    if (game_module_dll) {
-        JBN_LOG_INFO("steam proxy: loaded game module '%s'", module_path);
+    /* Scan modules directory for any .so file */
+    DIR *dir = opendir(path);
+    if (dir) {
+        struct dirent *ent;
+        while ((ent = readdir(dir)) != NULL) {
+            size_t nlen = strlen(ent->d_name);
+            if (nlen > 3 && strcmp(ent->d_name + nlen - 3, ".so") == 0) {
+                snprintf(module_path, sizeof(module_path), "%s/%s",
+                         path, ent->d_name);
+                game_module_dll = dlopen(module_path, RTLD_NOW);
+                if (game_module_dll)
+                    JBN_LOG_INFO("steam proxy: loaded game module '%s'",
+                                 module_path);
+                break;
+            }
+        }
+        closedir(dir);
     }
 #endif
 }

@@ -233,8 +233,12 @@ static void handle_reflect_response(jbn_nat_engine_t *engine,
     }
 
     if (same_ip && same_port) {
-        /* All responses show same IP:port — Full Cone or no NAT */
-        /* TODO: secondary test to distinguish Full Cone vs Port Restricted */
+        /* All responses show same IP:port — consistent mapping.
+         * Full Cone: any external host can send to the mapped port.
+         * Port Restricted: only hosts we've sent to can reply.
+         * Since JBN always initiates outbound (DHT, punch), port-restricted
+         * behaves identically to full cone for our purposes. Classify as
+         * full cone — hole punching works without prediction either way. */
         engine->info.type = JBN_NAT_FULL_CONE;
     } else if (same_ip && !same_port) {
         engine->info.type = JBN_NAT_SYMMETRIC;

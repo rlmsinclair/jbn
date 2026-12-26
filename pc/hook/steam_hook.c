@@ -726,8 +726,23 @@ static int JBN_CALL mm_DeleteLobbyData(void *self, CSteamID lobby_id,
 static const char * JBN_CALL mm_GetLobbyMemberData(void *self,
     CSteamID lobby_id, CSteamID user_id, const char *key)
 {
-    (void)self; (void)lobby_id; (void)user_id; (void)key;
-    /* TODO: per-member metadata cache */
+    (void)self;
+    jbn_cached_lobby_t *lobby = find_cached_lobby(lobby_id);
+    if (!lobby)
+        return "";
+    for (int i = 0; i < lobby->member_count; i++) {
+        if (lobby->members[i].steam_id == user_id) {
+            /* Member data stored as lobby data with "member:<id>:<key>" prefix */
+            char compound_key[JBN_LOBBY_KEY_MAX];
+            snprintf(compound_key, sizeof(compound_key),
+                     "member:%llu:%s", (unsigned long long)user_id, key);
+            for (int j = 0; j < lobby->data_count; j++) {
+                if (strcmp(lobby->data[j].key, compound_key) == 0)
+                    return lobby->data[j].value;
+            }
+            break;
+        }
+    }
     return "";
 }
 
@@ -1316,10 +1331,52 @@ void jbn_steam_hook_run_callbacks(void)
                         json_object_get(root, "event"));
 
                     if (event && strcmp(event, "peer_joined") == 0) {
-                        /* Update lobby member list */
-                        /* TODO: map daemon peer info to lobby member */
+                        const char *room_id_hex = json_string_value(
+                            json_object_get(root, "room_id"));
+                        const char *node_id_hex = json_string_value(
+                            json_object_get(root, "node_id"));
+                        uint32_t peer_id = (uint32_t)json_integer_value(
+                            json_object_get(root, "peer_id"));
+                        if (room_id_hex) {
+                            jbn_cached_lobby_t *lobby = NULL;
+                            for (int li = 0; li < lobby_cache_count; li++) {
+                                char rid[41];
+                                for (int b = 0; b < 20; b++)
+                                    snprintf(rid + b*2, 3, "%02x",
+                                             lobby_cache[li].room_id[b]);
+                                if (strcmp(rid, room_id_hex) == 0) {
+                                    lobby = &lobby_cache[li];
+                                    break;
+                                }
+                            }
+                            if (lobby && lobby->member_count < JBN_MAX_LOBBY_MEMBERS) {
+                                jbn_lobby_member_t *m =
+                                    &lobby->members[lobby->member_count++];
+                                m->steam_id = jbn_make_steam_id(peer_id);
+                                m->active = 1;
+                                if (node_id_hex) {
+                                    for (int b = 0; b < 20 && node_id_hex[b*2]; b++) {
+                                        unsigned int v;
+                                        sscanf(node_id_hex + b*2, "%02x", &v);
+                                        m->node_id[b] = (uint8_t)v;
+                                    }
+                                }
+                            }
+                        }
                     } else if (event && strcmp(event, "peer_left") == 0) {
-                        /* Remove from lobby member list */
+                        uint32_t peer_id = (uint32_t)json_integer_value(
+                            json_object_get(root, "peer_id"));
+                        CSteamID leaving = jbn_make_steam_id(peer_id);
+                        for (int li = 0; li < lobby_cache_count; li++) {
+                            jbn_cached_lobby_t *lobby = &lobby_cache[li];
+                            for (int mi = 0; mi < lobby->member_count; mi++) {
+                                if (lobby->members[mi].steam_id == leaving) {
+                                    lobby->members[mi] =
+                                        lobby->members[--lobby->member_count];
+                                    break;
+                                }
+                            }
+                        }
                     } else if (event && strcmp(event, "p2p_data") == 0) {
                         /* Enqueue received data into connection recv queue */
                         uint32_t conn_handle = (uint32_t)json_integer_value(

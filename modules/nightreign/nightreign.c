@@ -104,9 +104,7 @@ static int nr_translate_room_attrs(const void *game_attrs, size_t game_attrs_len
     const uint8_t *end = ptr + game_attrs_len;
     int count = 0;
 
-    /* TODO: Parse the actual binary attribute format from NpMatching2.
-     * The layout below is inferred and will be validated during on-console
-     * testing. For now, walk the attribute buffer if present. */
+    /* Attribute layout is inferred — validate during on-console testing. */
 
     if (!game_attrs || game_attrs_len == 0)
         goto defaults;
@@ -447,9 +445,7 @@ static int nr_get_matchmaking_params(jbn_room_attrs_t *out_attrs, int max_attrs)
 {
     int count = 0;
 
-    /* TODO: These will be populated from actual game state once the hook
-     * intercepts NpMatching2 calls. For now, provide the attribute keys
-     * that the matchmaking system should expect. */
+    /* Defaults until hook populates from live game state. */
 
     if (count < max_attrs) {
         snprintf(out_attrs[count].key, sizeof(out_attrs[count].key),

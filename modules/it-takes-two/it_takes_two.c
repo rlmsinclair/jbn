@@ -314,9 +314,7 @@ static int itt_get_matchmaking_params(jbn_room_attrs_t *out_attrs, int max_attrs
 {
     int count = 0;
 
-    /* TODO: These will be populated from actual game state once the hook
-     * intercepts NpMatching2 calls. For now, provide the attribute keys
-     * that the matchmaking system should expect. */
+    /* Defaults until hook populates from live game state. */
 
     if (count < max_attrs) {
         snprintf(out_attrs[count].key, sizeof(out_attrs[count].key),
