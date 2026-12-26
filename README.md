@@ -18,11 +18,11 @@ Game calls PSN matchmaking API
 
 ## Supported games
 
-| Game | Title ID | Players | Crossplay |
-|------|----------|---------|-----------|
-| Bloodborne | CUSA03171 | 1-3 | — |
-| Elden Ring Nightreign | PPSA25380 | 1-3 | PC |
-| It Takes Two | PPSA02342 | 2 | PC |
+| Game | Players | PS5 | Windows | macOS | Linux |
+|------|---------|-----|---------|-------|-------|
+| Bloodborne | 1-3 | Yes | No | No | No |
+| Elden Ring Nightreign | 1-3 | Yes | Yes | Yes | Yes |
+| It Takes Two | 2 | Yes | Yes | Yes | Yes |
 
 Each game has a dedicated module that translates its specific matchmaking attributes (level ranges, passwords, region filters, etc.) into DHT queries. Adding a new game means writing one module — the core infrastructure is game-agnostic.
 
