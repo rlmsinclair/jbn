@@ -296,6 +296,34 @@ void gui_handle_input(jbn_app_t *app)
         case SDL_KEYDOWN:
             action = map_key(ev.key.keysym.sym);
             break;
+
+        case SDL_MOUSEBUTTONDOWN:
+            if (ev.button.button == SDL_BUTTON_LEFT) {
+                int mx = ev.button.x;
+                int my = ev.button.y;
+                if (my < UI_TAB_H) {
+                    /* Click in tab bar: switch to clicked tab */
+                    int tw = UI_W / JBN_SCREEN_COUNT;
+                    int tab = mx / tw;
+                    if (tab >= 0 && tab < JBN_SCREEN_COUNT &&
+                        tab != (int)app->screen) {
+                        app->screen = (jbn_app_screen_t)tab;
+                        app->cursor[app->screen] = 0;
+                        if (app->screen != JBN_SCREEN_BROWSER)
+                            app->browser_mode = BROWSER_GAMES;
+                        gui_refresh_data(app);
+                    }
+                }
+                /* Clicks elsewhere (list items, nav bar) are ignored for now */
+            }
+            break;
+
+        case SDL_MOUSEWHEEL:
+            if (ev.wheel.y > 0)
+                action = GUI_ACTION_UP;
+            else if (ev.wheel.y < 0)
+                action = GUI_ACTION_DOWN;
+            break;
         }
 
         if (action != GUI_ACTION_NONE)

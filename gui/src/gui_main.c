@@ -74,7 +74,7 @@ int gui_main(int argc, char *argv[])
     wflags |= SDL_WINDOW_RESIZABLE;
 #endif
 
-    app.window = SDL_CreateWindow("JBN",
+    app.window = SDL_CreateWindow("JBN - Jailbreak Network",
                                   SDL_WINDOWPOS_CENTERED,
                                   SDL_WINDOWPOS_CENTERED,
                                   UI_W, UI_H, wflags);

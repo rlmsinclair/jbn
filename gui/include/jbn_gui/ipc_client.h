@@ -23,6 +23,7 @@ void gui_fetch_status(struct jbn_app *app);
 void gui_fetch_nat_info(struct jbn_app *app);
 void gui_fetch_peers(struct jbn_app *app);
 void gui_fetch_relay(struct jbn_app *app);
+void gui_fetch_diag(struct jbn_app *app);
 void gui_fetch_rooms(struct jbn_app *app, const char *game);
 void gui_fetch_player_count(struct jbn_app *app, const char *game);
 

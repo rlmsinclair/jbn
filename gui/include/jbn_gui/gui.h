@@ -111,6 +111,9 @@ typedef struct jbn_app {
     jbn_config_file_t file_config;
 
     int    diag_total_lines;
+    int    diag_transport_peers;
+    int    diag_relay_sessions;
+    int    diag_relay_bw;
 
     int    refresh_ctr;
     int    reconnect_ctr;

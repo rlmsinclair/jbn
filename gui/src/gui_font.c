@@ -13,7 +13,7 @@ int gui_font_init(TTF_Font **font, TTF_Font **font_small)
         fprintf(stderr, "[jbn-gui] Failed to create font RWops\n");
         return -1;
     }
-    *font = TTF_OpenFontRW(rw, 1, 28);
+    *font = TTF_OpenFontRW(rw, 1, 24);
     if (!*font) {
         fprintf(stderr, "[jbn-gui] Failed to open font: %s\n", TTF_GetError());
         return -1;
@@ -25,7 +25,7 @@ int gui_font_init(TTF_Font **font, TTF_Font **font_small)
         *font = NULL;
         return -1;
     }
-    *font_small = TTF_OpenFontRW(rw, 1, 20);
+    *font_small = TTF_OpenFontRW(rw, 1, 18);
     if (!*font_small) {
         TTF_CloseFont(*font);
         *font = NULL;

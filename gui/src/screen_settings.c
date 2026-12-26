@@ -13,76 +13,170 @@ int settings_max(void) { return SETTINGS_COUNT; }
 
 static const char *log_level_names[] = {"DEBUG", "INFO", "WARN", "ERROR"};
 
+/* Row heights for card sizing */
+#define KV_ROW_H      (UI_LH - 4)   /* 36 — matches r_key_value advance */
+#define SECTION_H      (UI_LH + 4)   /* 44 — matches r_card_section advance */
+#define TOGGLE_ROW_H   (UI_LH + 20)  /* 60 — item + hint slot */
+#define ITEM_ROW_H     UI_LH         /* 40 — matches r_item advance */
+#define CARD_BOT_PAD   8
+
+/* Draw a selection highlight + accent bar on a read-only key-value row. */
+static void kv_select(jbn_app_t *app, int idx, int sel,
+                      int cx, int cw, int y)
+{
+    if (idx != sel) return;
+    r_rect(app, cx + 4, y - 2, cw - 8, KV_ROW_H,
+           UI_SEL_R, UI_SEL_G, UI_SEL_B);
+    SDL_SetRenderDrawColor(app->renderer,
+                           UI_ACCENT_R, UI_ACCENT_G, UI_ACCENT_B, 255);
+    SDL_Rect bar = {cx + 4, y - 2, 3, KV_ROW_H};
+    SDL_RenderFillRect(app->renderer, &bar);
+}
+
+/* Draw an ON/OFF badge at a fixed column, vertically aligned with the item. */
+static void toggle_badge(jbn_app_t *app, int on, int item_y)
+{
+    r_badge(app, on ? "ON" : "OFF",
+            UI_X + 460, item_y,
+            on ? UI_OK_R  : 60,
+            on ? UI_OK_G  : 60,
+            on ? UI_OK_B  : 60);
+}
+
 void render_settings(jbn_app_t *app)
 {
-    int y = UI_Y, sel = app->cursor[JBN_SCREEN_SETTINGS];
+    int y   = UI_Y;
+    int sel = app->cursor[JBN_SCREEN_SETTINGS];
     char buf[256];
+
+    int cx = UI_X - UI_CARD_PAD;        /* card left edge  */
+    int cw = UI_W - 2 * cx;             /* card width      */
 
     r_title(app, "Settings", &y);
 
-    r_section(app, "Network", &y);
+    /* ==============================================================
+     * Card 1 — Network (read-only port display)
+     * ============================================================== */
+    {
+        int ch = UI_CARD_PAD + SECTION_H + 3 * KV_ROW_H + UI_CARD_PAD;
+        r_card(app, cx, y, cw, ch);
+        y += UI_CARD_PAD;
+        r_card_section(app, "Network", &y);
 
-    snprintf(buf, sizeof(buf), "DHT Port: %d", app->config.dht_port);
-    r_item(app, buf, 0, sel, &y);
+        kv_select(app, 0, sel, cx, cw, y);
+        snprintf(buf, sizeof(buf), "%d", app->config.dht_port);
+        r_key_value(app, "DHT Port", buf, &y,
+                    UI_TEXT_PRIMARY_R, UI_TEXT_PRIMARY_G, UI_TEXT_PRIMARY_B);
 
-    snprintf(buf, sizeof(buf), "P2P Port: %d", app->config.p2p_port);
-    r_item(app, buf, 1, sel, &y);
+        kv_select(app, 1, sel, cx, cw, y);
+        snprintf(buf, sizeof(buf), "%d", app->config.p2p_port);
+        r_key_value(app, "P2P Port", buf, &y,
+                    UI_TEXT_PRIMARY_R, UI_TEXT_PRIMARY_G, UI_TEXT_PRIMARY_B);
 
-    snprintf(buf, sizeof(buf), "NAT Port: %d", app->config.nat_port);
-    r_item(app, buf, 2, sel, &y);
+        kv_select(app, 2, sel, cx, cw, y);
+        snprintf(buf, sizeof(buf), "%d", app->config.nat_port);
+        r_key_value(app, "NAT Port", buf, &y,
+                    UI_TEXT_PRIMARY_R, UI_TEXT_PRIMARY_G, UI_TEXT_PRIMARY_B);
 
-    r_gap(&y);
-    r_section(app, "Options", &y);
-
-    snprintf(buf, sizeof(buf), "Relay Opt-in: %s",
-             app->config.relay_enabled ? "ON" : "OFF");
-    r_item(app, buf, 3, sel, &y);
-    if (sel == 3)
-        r_text(app, BTN_CONFIRM " to toggle", UI_X + 500, y - UI_LH, app->font_small,
-               UI_ACCENT_R, UI_ACCENT_G, UI_ACCENT_B);
-
-    snprintf(buf, sizeof(buf), "Auto-inject: %s",
-             app->config.auto_inject ? "ON" : "OFF");
-    r_item(app, buf, 4, sel, &y);
-    if (sel == 4)
-        r_text(app, BTN_CONFIRM " to toggle", UI_X + 500, y - UI_LH, app->font_small,
-               UI_ACCENT_R, UI_ACCENT_G, UI_ACCENT_B);
-
-    int lvl = (int)app->file_config.log_level;
-    if (lvl < 0 || lvl > 3) lvl = 1;
-    snprintf(buf, sizeof(buf), "Log Level: %s", log_level_names[lvl]);
-    r_item(app, buf, 5, sel, &y);
-    if (sel == 5)
-        r_text(app, BTN_CONFIRM " to cycle", UI_X + 500, y - UI_LH, app->font_small,
-               UI_ACCENT_R, UI_ACCENT_G, UI_ACCENT_B);
-
-    r_gap(&y);
-    r_section(app, "Voice", &y);
-
-    snprintf(buf, sizeof(buf), "Voice PTT: %s", app->voice_enabled ? "ON" : "OFF");
-    r_item(app, buf, 6, sel, &y);
-    if (sel == 6)
-        r_text(app, BTN_CONFIRM " to toggle", UI_X + 500, y - UI_LH, app->font_small,
-               UI_ACCENT_R, UI_ACCENT_G, UI_ACCENT_B);
-
-    r_gap(&y);
-    r_section(app, "Bootstrap Nodes", &y);
-
-    if (app->config.bootstrap_nodes[0]) {
-        snprintf(buf, sizeof(buf), "%.80s%s",
-                 app->config.bootstrap_nodes,
-                 strlen(app->config.bootstrap_nodes) > 80 ? "..." : "");
-        r_item(app, buf, 7, sel, &y);
-    } else {
-        r_item(app, "(none configured)", 7, sel, &y);
+        y += UI_CARD_PAD;
     }
-    if (sel == 7)
-        r_text(app, "[edit config file to change]", UI_X + 20, y,
-               app->font_small, 150, 150, 150);
+    y += UI_GAP;
 
-    r_gap(&y);
+    /* ==============================================================
+     * Card 2 — Options (toggleable items with badges)
+     * ============================================================== */
+    {
+        int ch = UI_CARD_PAD + SECTION_H + 3 * TOGGLE_ROW_H + CARD_BOT_PAD;
+        r_card(app, cx, y, cw, ch);
+        y += UI_CARD_PAD;
+        r_card_section(app, "Options", &y);
+
+        /* Relay */
+        r_item(app, "Relay Opt-in", 3, sel, &y);
+        toggle_badge(app, app->config.relay_enabled, y - UI_LH);
+        if (sel == 3)
+            r_text(app, BTN_CONFIRM " to toggle", UI_X + 24, y,
+                   app->font_small,
+                   UI_TEXT_MUTED_R, UI_TEXT_MUTED_G, UI_TEXT_MUTED_B);
+        y += 20;
+
+        /* Auto-inject */
+        r_item(app, "Auto-inject", 4, sel, &y);
+        toggle_badge(app, app->config.auto_inject, y - UI_LH);
+        if (sel == 4)
+            r_text(app, BTN_CONFIRM " to toggle", UI_X + 24, y,
+                   app->font_small,
+                   UI_TEXT_MUTED_R, UI_TEXT_MUTED_G, UI_TEXT_MUTED_B);
+        y += 20;
+
+        /* Log Level */
+        {
+            int lvl = (int)app->file_config.log_level;
+            if (lvl < 0 || lvl > 3) lvl = 1;
+            r_item(app, "Log Level", 5, sel, &y);
+            r_badge(app, log_level_names[lvl], UI_X + 460, y - UI_LH,
+                    UI_ACCENT_R, UI_ACCENT_G, UI_ACCENT_B);
+            if (sel == 5)
+                r_text(app, BTN_CONFIRM " to cycle", UI_X + 24, y,
+                       app->font_small,
+                       UI_TEXT_MUTED_R, UI_TEXT_MUTED_G, UI_TEXT_MUTED_B);
+            y += 20;
+        }
+
+        y += CARD_BOT_PAD;
+    }
+    y += UI_GAP;
+
+    /* ==============================================================
+     * Card 3 — Voice
+     * ============================================================== */
+    {
+        int ch = UI_CARD_PAD + SECTION_H + TOGGLE_ROW_H + CARD_BOT_PAD;
+        r_card(app, cx, y, cw, ch);
+        y += UI_CARD_PAD;
+        r_card_section(app, "Voice", &y);
+
+        r_item(app, "Push-to-Talk", 6, sel, &y);
+        toggle_badge(app, app->voice_enabled, y - UI_LH);
+        if (sel == 6)
+            r_text(app, BTN_CONFIRM " to toggle", UI_X + 24, y,
+                   app->font_small,
+                   UI_TEXT_MUTED_R, UI_TEXT_MUTED_G, UI_TEXT_MUTED_B);
+        y += 20;
+        y += CARD_BOT_PAD;
+    }
+    y += UI_GAP;
+
+    /* ==============================================================
+     * Card 4 — Bootstrap Nodes
+     * ============================================================== */
+    {
+        int ch = UI_CARD_PAD + SECTION_H + ITEM_ROW_H + 24 + CARD_BOT_PAD;
+        r_card(app, cx, y, cw, ch);
+        y += UI_CARD_PAD;
+        r_card_section(app, "Bootstrap Nodes", &y);
+
+        if (app->config.bootstrap_nodes[0]) {
+            snprintf(buf, sizeof(buf), "%.80s%s",
+                     app->config.bootstrap_nodes,
+                     strlen(app->config.bootstrap_nodes) > 80 ? "..." : "");
+            r_item(app, buf, 7, sel, &y);
+        } else {
+            r_item(app, "(none configured)", 7, sel, &y);
+        }
+        if (sel == 7)
+            r_text(app, "Edit config file to change", UI_X + 24, y,
+                   app->font_small,
+                   UI_TEXT_MUTED_R, UI_TEXT_MUTED_G, UI_TEXT_MUTED_B);
+        y += 24;
+        y += CARD_BOT_PAD;
+    }
+    y += UI_GAP;
+
+    /* Footer */
     r_text(app, "Changes take full effect on daemon restart.",
-           UI_X, y, app->font_small, 150, 150, 150);
+           UI_X, y, app->font_small,
+           UI_TEXT_SECONDARY_R, UI_TEXT_SECONDARY_G, UI_TEXT_SECONDARY_B);
 
     render_nav(app, BTN_CONFIRM " Toggle/Cycle  " BTN_BACK " Home  "
                BTN_TABS " Tabs");

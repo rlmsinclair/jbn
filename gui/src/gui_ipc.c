@@ -294,6 +294,21 @@ void gui_fetch_relay(jbn_app_t *app)
     if (r) { gui_parse_relay_status(app, r); json_decref(r); }
 }
 
+void gui_fetch_diag(jbn_app_t *app)
+{
+    json_t *r = gui_ipc_request(app, "diag", NULL);
+    if (r) {
+        json_t *v;
+        if ((v = json_object_get(r, "transport_peers")) && json_is_integer(v))
+            app->diag_transport_peers = (int)json_integer_value(v);
+        if ((v = json_object_get(r, "relay_sessions")) && json_is_integer(v))
+            app->diag_relay_sessions = (int)json_integer_value(v);
+        if ((v = json_object_get(r, "relay_bw")) && json_is_integer(v))
+            app->diag_relay_bw = (int)json_integer_value(v);
+        json_decref(r);
+    }
+}
+
 void gui_fetch_rooms(jbn_app_t *app, const char *game)
 {
     char extra[64];
@@ -548,6 +563,7 @@ void gui_refresh_data(jbn_app_t *app)
         gui_fetch_nat_info(app);
         gui_fetch_peers(app);
         gui_fetch_relay(app);
+        gui_fetch_diag(app);
         gui_load_logs(app);
         break;
 
