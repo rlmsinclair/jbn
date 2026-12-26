@@ -126,7 +126,7 @@ int jbn_string_to_addr(const char *str, jbn_sockaddr_t *out);
  * On PS5: Unix domain sockets at /data/jbn/jbn.sock
  * On desktop: TCP loopback on port 16881 (avoids Unix socket path issues on Windows)
  */
-#ifdef JBN_PLATFORM_WINDOWS
+#if defined(JBN_PLATFORM_WINDOWS) || defined(JBN_PLATFORM_PS5)
     #define JBN_IPC_USE_TCP 1
     #define JBN_IPC_TCP_PORT 16881
 #else

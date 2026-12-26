@@ -10,8 +10,14 @@
 #ifdef JBN_PLATFORM_HAS_POSIX
 #include <unistd.h>
 #include <sys/socket.h>
-#include <sys/un.h>
 #include <fcntl.h>
+#ifdef JBN_IPC_USE_UNIX
+#include <sys/un.h>
+#endif
+#ifdef JBN_IPC_USE_TCP
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#endif
 #endif
 
 #ifdef JBN_PLATFORM_WINDOWS
@@ -167,7 +173,7 @@ jbn_ipc_server_t *jbn_ipc_server_create(const char *sock_path,
     }
 
     int opt = 1;
-    setsockopt((SOCKET)srv->listen_fd, SOL_SOCKET, SO_REUSEADDR,
+    setsockopt(srv->listen_fd, SOL_SOCKET, SO_REUSEADDR,
                (const char *)&opt, sizeof(opt));
 
     struct sockaddr_in addr;
@@ -176,8 +182,8 @@ jbn_ipc_server_t *jbn_ipc_server_create(const char *sock_path,
     addr.sin_port        = htons(JBN_IPC_TCP_PORT);
     addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
 
-    if (bind((SOCKET)srv->listen_fd, (struct sockaddr *)&addr, sizeof(addr)) < 0 ||
-        listen((SOCKET)srv->listen_fd, 4) < 0) {
+    if (bind(srv->listen_fd, (struct sockaddr *)&addr, sizeof(addr)) < 0 ||
+        listen(srv->listen_fd, 4) < 0) {
         ipc_close(srv->listen_fd);
         free(srv);
         return NULL;
@@ -234,7 +240,7 @@ int jbn_ipc_server_fd(const jbn_ipc_server_t *srv)
 int jbn_ipc_server_accept(jbn_ipc_server_t *srv)
 {
 #ifdef JBN_PLATFORM_WINDOWS
-    int fd = (int)accept((SOCKET)srv->listen_fd, NULL, NULL);
+    int fd = (int)accept(srv->listen_fd, NULL, NULL);
 #else
     int fd = accept(srv->listen_fd, NULL, NULL);
 #endif
@@ -369,7 +375,7 @@ int jbn_ipc_client_connect(jbn_ipc_client_t *cli)
     addr.sin_port        = htons(JBN_IPC_TCP_PORT);
     addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
 
-    if (connect((SOCKET)cli->fd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
+    if (connect(cli->fd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
         ipc_close(cli->fd);
         cli->fd = -1;
         return -1;
@@ -407,7 +413,7 @@ int jbn_ipc_client_recv(jbn_ipc_client_t *cli, jbn_ipc_msg_t *msg)
         return -1;
 
 #ifdef JBN_PLATFORM_WINDOWS
-    int n = recv((SOCKET)cli->fd,
+    int n = recv(cli->fd,
                  (char *)(cli->recv_buf + cli->recv_used),
                  (int)(sizeof(cli->recv_buf) - cli->recv_used),
                  0);
