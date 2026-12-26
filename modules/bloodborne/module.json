@@ -1,0 +1,15 @@
+{
+    "title_id": "CUSA03171",
+    "title": "Bloodborne",
+    "version": "1.0.0",
+    "jbn_api_version": 1,
+    "hook_target": "NpMatching2",
+    "max_players": 3,
+    "features": ["coop", "invasion"],
+    "room_attrs": {
+        "password": {"type": "string", "max_len": 8},
+        "level": {"type": "uint32"},
+        "area": {"type": "string", "max_len": 32},
+        "bell_type": {"type": "string", "max_len": 16}
+    }
+}

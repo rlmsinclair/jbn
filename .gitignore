@@ -1,0 +1,17 @@
+build/
+*.o
+*.a
+*.elf
+*.sprx
+*.log
+.DS_Store
+
+# Local config and runtime data
+/data/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*~
+compile_commands.json

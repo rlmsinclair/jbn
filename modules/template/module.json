@@ -1,0 +1,10 @@
+{
+    "title_id": "CUSAXXXXX",
+    "title": "Game Title",
+    "version": "1.0.0",
+    "jbn_api_version": 1,
+    "hook_target": "NpMatching2",
+    "max_players": 4,
+    "features": [],
+    "room_attrs": {}
+}
