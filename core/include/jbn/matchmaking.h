@@ -81,6 +81,19 @@ int  jbn_mm_accept_migration(jbn_matchmaking_t *mm);
 /* Player count estimation */
 int  jbn_mm_estimate_players(jbn_matchmaking_t *mm, const char *title_id);
 
+/* Active games summary */
+typedef struct jbn_game_stats {
+    char title_id[JBN_TITLE_ID_SIZE];
+    int  player_count;
+    int  room_count;
+} jbn_game_stats_t;
+
+int  jbn_mm_active_games(jbn_matchmaking_t *mm, jbn_game_stats_t *out,
+                         int max_games);
+
+/* Kick a peer from the current room (host only) */
+int  jbn_mm_kick_peer(jbn_matchmaking_t *mm, const uint8_t node_id[20]);
+
 /* Send room message (forwarded to ENet) */
 int  jbn_mm_send_message(jbn_matchmaking_t *mm, uint8_t channel,
                          const uint8_t *data, size_t len, int reliable);

@@ -78,4 +78,7 @@ int  jbn_transport_peer_count(const jbn_transport_t *t);
 int  jbn_transport_get_peers(const jbn_transport_t *t,
                              jbn_peer_t **peers, int max);
 
+/* Disconnect a specific peer by ID */
+int  jbn_transport_disconnect_peer(jbn_transport_t *t, uint32_t peer_id);
+
 #endif

@@ -538,3 +538,40 @@ int jbn_mm_process(jbn_matchmaking_t *mm)
 
     return count;
 }
+
+int jbn_mm_active_games(jbn_matchmaking_t *mm, jbn_game_stats_t *out,
+                        int max_games)
+{
+    if (!mm || !out || max_games <= 0) return 0;
+
+    int count = 0;
+    if (mm->in_room && count < max_games) {
+        snprintf(out[count].title_id, sizeof(out[count].title_id),
+                 "%s", mm->current_room.title_id);
+        out[count].player_count = mm->current_room.cur_players;
+        out[count].room_count = 1;
+        count++;
+    }
+    return count;
+}
+
+int jbn_mm_kick_peer(jbn_matchmaking_t *mm, const uint8_t node_id[20])
+{
+    if (!mm || !mm->in_room || !mm->current_room.is_host)
+        return -1;
+
+    for (int i = 0; i < mm->current_room.member_count; i++) {
+        if (memcmp(mm->current_room.members[i].node_id, node_id, 20) == 0) {
+            jbn_transport_disconnect_peer(mm->transport,
+                                          mm->current_room.members[i].peer_id);
+            memmove(&mm->current_room.members[i],
+                    &mm->current_room.members[i + 1],
+                    sizeof(jbn_room_member_t) *
+                        (mm->current_room.member_count - i - 1));
+            mm->current_room.member_count--;
+            mm->current_room.cur_players--;
+            return 0;
+        }
+    }
+    return -1;
+}

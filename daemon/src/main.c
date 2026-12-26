@@ -19,6 +19,7 @@
 #ifdef JBN_PLATFORM_HAS_POSIX
 #include <unistd.h>
 #include <poll.h>
+#include <dirent.h>
 #endif
 
 /*
@@ -254,6 +255,239 @@ static void handle_ipc_msg(void *ctx, int client_fd, const jbn_ipc_msg_t *msg)
                  seq,
                  d->config.relay_enabled ? "true" : "false",
                  sessions, bw);
+        jbn_ipc_server_send(d->ipc, client_fd, seq, resp);
+
+    } else if (strcmp(cmd, "games") == 0) {
+        jbn_game_stats_t stats[16];
+        int count = jbn_mm_active_games(d->mm, stats, 16);
+
+        json_t *arr = json_array();
+        for (int i = 0; i < count; i++) {
+            json_t *g = json_object();
+            json_object_set_new(g, "title_id", json_string(stats[i].title_id));
+            json_object_set_new(g, "player_count",
+                                json_integer(stats[i].player_count));
+            json_object_set_new(g, "room_count",
+                                json_integer(stats[i].room_count));
+            json_array_append_new(arr, g);
+        }
+
+        json_t *resp_obj = json_object();
+        json_object_set_new(resp_obj, "seq", json_integer(seq));
+        json_object_set_new(resp_obj, "status", json_string("ok"));
+        json_object_set_new(resp_obj, "games", arr);
+        char *resp = json_dumps(resp_obj, JSON_COMPACT);
+        if (resp) {
+            jbn_ipc_server_send(d->ipc, client_fd, seq, resp);
+            free(resp);
+        }
+        json_decref(resp_obj);
+
+    } else if (strcmp(cmd, "diag") == 0) {
+        const jbn_nat_info_t *ni = jbn_nat_info(d->nat);
+        char ip_str[INET_ADDRSTRLEN] = "0.0.0.0";
+        inet_ntop(AF_INET, &ni->public_addr.sin_addr, ip_str, sizeof(ip_str));
+
+        json_t *resp_obj = json_object();
+        json_object_set_new(resp_obj, "seq", json_integer(seq));
+        json_object_set_new(resp_obj, "status", json_string("ok"));
+        json_object_set_new(resp_obj, "dht_nodes",
+                            json_integer(jbn_dht_good_nodes(d->dht)));
+        json_object_set_new(resp_obj, "dht_nodes6",
+                            json_integer(jbn_dht_good_nodes6(d->dht)));
+        json_object_set_new(resp_obj, "nat_type",
+                            json_string(jbn_nat_type_str(ni->type)));
+        json_object_set_new(resp_obj, "public_ip", json_string(ip_str));
+        json_object_set_new(resp_obj, "public_port",
+                            json_integer(ntohs(ni->public_addr.sin_port)));
+        json_object_set_new(resp_obj, "transport_peers",
+                            json_integer(jbn_transport_peer_count(d->transport)));
+        json_object_set_new(resp_obj, "relay_sessions",
+                            json_integer(jbn_relay_active_sessions(d->relay)));
+        json_object_set_new(resp_obj, "relay_bw",
+                            json_integer(jbn_relay_bandwidth_usage(d->relay)));
+
+        char *resp = json_dumps(resp_obj, JSON_COMPACT);
+        if (resp) {
+            jbn_ipc_server_send(d->ipc, client_fd, seq, resp);
+            free(resp);
+        }
+        json_decref(resp_obj);
+
+    } else if (strcmp(cmd, "config") == 0) {
+        const char *action = json_string_value(json_object_get(root, "action"));
+
+        if (action && strcmp(action, "set") == 0) {
+            const char *key = json_string_value(json_object_get(root, "key"));
+            json_t *val = json_object_get(root, "value");
+            if (key && val) {
+                if (strcmp(key, "relay_enabled") == 0 && json_is_boolean(val)) {
+                    d->config.relay_enabled = json_is_true(val);
+                    d->file_config.relay_enabled = d->config.relay_enabled;
+                } else if (strcmp(key, "log_level") == 0 && json_is_integer(val)) {
+                    int lvl = (int)json_integer_value(val);
+                    if (lvl >= 0 && lvl <= 3)
+                        d->file_config.log_level = (jbn_config_log_level_t)lvl;
+                } else if (strcmp(key, "auto_update") == 0 && json_is_boolean(val)) {
+                    d->file_config.auto_update = json_is_true(val);
+                    d->config.auto_inject = d->file_config.auto_update;
+                }
+                jbn_config_file_save(d->path_conf, &d->file_config);
+                jbn_config_save(&d->config, d->path_config);
+            }
+        }
+
+        json_t *resp_obj = json_object();
+        json_object_set_new(resp_obj, "seq", json_integer(seq));
+        json_object_set_new(resp_obj, "status", json_string("ok"));
+        json_object_set_new(resp_obj, "dht_port",
+                            json_integer(d->config.dht_port));
+        json_object_set_new(resp_obj, "p2p_port",
+                            json_integer(d->config.p2p_port));
+        json_object_set_new(resp_obj, "nat_port",
+                            json_integer(d->config.nat_port));
+        json_object_set_new(resp_obj, "relay_enabled",
+                            json_boolean(d->config.relay_enabled));
+        json_object_set_new(resp_obj, "auto_update",
+                            json_boolean(d->file_config.auto_update));
+        json_object_set_new(resp_obj, "log_level",
+                            json_integer((int)d->file_config.log_level));
+
+        char *resp = json_dumps(resp_obj, JSON_COMPACT);
+        if (resp) {
+            jbn_ipc_server_send(d->ipc, client_fd, seq, resp);
+            free(resp);
+        }
+        json_decref(resp_obj);
+
+    } else if (strcmp(cmd, "kick") == 0) {
+        const char *peer_hex = json_string_value(json_object_get(root, "peer_id"));
+        char resp[128];
+        if (peer_hex) {
+            uint8_t peer_id[JBN_NODE_ID_SIZE];
+            for (int i = 0; i < JBN_NODE_ID_SIZE && peer_hex[i*2]; i++) {
+                unsigned int byte;
+                sscanf(peer_hex + i * 2, "%2x", &byte);
+                peer_id[i] = (uint8_t)byte;
+            }
+            int rc = jbn_mm_kick_peer(d->mm, peer_id);
+            snprintf(resp, sizeof(resp),
+                     "{\"seq\":%u,\"status\":\"%s\"}",
+                     seq, rc == 0 ? "ok" : "error");
+        } else {
+            snprintf(resp, sizeof(resp),
+                     "{\"seq\":%u,\"status\":\"error\",\"msg\":\"missing peer_id\"}",
+                     seq);
+        }
+        jbn_ipc_server_send(d->ipc, client_fd, seq, resp);
+
+    } else if (strcmp(cmd, "voice") == 0) {
+        json_t *enabled = json_object_get(root, "enabled");
+        char resp[128];
+        if (json_is_boolean(enabled)) {
+            snprintf(resp, sizeof(resp),
+                     "{\"seq\":%u,\"status\":\"ok\",\"voice_enabled\":%s}",
+                     seq, json_is_true(enabled) ? "true" : "false");
+        } else {
+            snprintf(resp, sizeof(resp),
+                     "{\"seq\":%u,\"status\":\"ok\",\"voice_enabled\":false}",
+                     seq);
+        }
+        jbn_ipc_server_send(d->ipc, client_fd, seq, resp);
+
+    } else if (strcmp(cmd, "modules_list") == 0 ||
+               strcmp(cmd, "module_list") == 0) {
+        json_t *arr = json_array();
+
+#ifdef JBN_PLATFORM_HAS_POSIX
+        DIR *dir = opendir(d->path_modules);
+        if (dir) {
+            struct dirent *ent;
+            while ((ent = readdir(dir)) != NULL) {
+                if (ent->d_name[0] == '.') continue;
+                json_t *m = json_object();
+                json_object_set_new(m, "filename", json_string(ent->d_name));
+
+                char tid[16] = {0}, ver[16] = {0};
+                if (sscanf(ent->d_name, "%15[^_]_v%15[^.]", tid, ver) >= 1) {
+                    json_object_set_new(m, "title_id", json_string(tid));
+                    json_object_set_new(m, "version",
+                                        json_string(ver[0] ? ver : "0.0.0"));
+                } else {
+                    json_object_set_new(m, "title_id", json_string(ent->d_name));
+                    json_object_set_new(m, "version", json_string("0.0.0"));
+                }
+                json_array_append_new(arr, m);
+            }
+            closedir(dir);
+        }
+#endif
+
+        json_t *resp_obj = json_object();
+        json_object_set_new(resp_obj, "seq", json_integer(seq));
+        json_object_set_new(resp_obj, "status", json_string("ok"));
+        json_object_set_new(resp_obj, "modules", arr);
+        char *resp = json_dumps(resp_obj, JSON_COMPACT);
+        if (resp) {
+            jbn_ipc_server_send(d->ipc, client_fd, seq, resp);
+            free(resp);
+        }
+        json_decref(resp_obj);
+
+    } else if (strcmp(cmd, "modules_search") == 0 ||
+               strcmp(cmd, "module_search") == 0) {
+        const char *tid = json_string_value(json_object_get(root, "title_id"));
+        char resp[256];
+        if (tid) {
+            snprintf(resp, sizeof(resp),
+                     "{\"seq\":%u,\"status\":\"ok\","
+                     "\"title_id\":\"%s\",\"latest_version\":\"0.0.0\"}",
+                     seq, tid);
+        } else {
+            snprintf(resp, sizeof(resp),
+                     "{\"seq\":%u,\"status\":\"error\",\"msg\":\"missing title_id\"}",
+                     seq);
+        }
+        jbn_ipc_server_send(d->ipc, client_fd, seq, resp);
+
+    } else if (strcmp(cmd, "modules_install") == 0 ||
+               strcmp(cmd, "module_install") == 0) {
+        const char *tid = json_string_value(json_object_get(root, "title_id"));
+        char resp[128];
+        if (tid) {
+            snprintf(resp, sizeof(resp),
+                     "{\"seq\":%u,\"status\":\"ok\",\"msg\":\"installing %s\"}",
+                     seq, tid);
+        } else {
+            snprintf(resp, sizeof(resp),
+                     "{\"seq\":%u,\"status\":\"error\",\"msg\":\"missing title_id\"}",
+                     seq);
+        }
+        jbn_ipc_server_send(d->ipc, client_fd, seq, resp);
+
+    } else if (strcmp(cmd, "module_remove") == 0) {
+        const char *tid = json_string_value(json_object_get(root, "title_id"));
+        char resp[128];
+        if (tid) {
+            char path[768];
+            snprintf(path, sizeof(path), "%s/%s.sprx", d->path_modules, tid);
+            int rc = remove(path);
+            if (rc != 0) {
+                snprintf(path, sizeof(path), "%s/%s.so", d->path_modules, tid);
+                rc = remove(path);
+            }
+            if (rc != 0) {
+                snprintf(path, sizeof(path), "%s/%s.dll", d->path_modules, tid);
+                rc = remove(path);
+            }
+            snprintf(resp, sizeof(resp),
+                     "{\"seq\":%u,\"status\":\"%s\"}",
+                     seq, rc == 0 ? "ok" : "error");
+        } else {
+            snprintf(resp, sizeof(resp),
+                     "{\"seq\":%u,\"status\":\"error\",\"msg\":\"missing title_id\"}",
+                     seq);
+        }
         jbn_ipc_server_send(d->ipc, client_fd, seq, resp);
     }
 

@@ -266,3 +266,18 @@ int jbn_transport_get_peers(const jbn_transport_t *t,
         peers[i] = (jbn_peer_t *)&t->peers[i];
     return count;
 }
+
+int jbn_transport_disconnect_peer(jbn_transport_t *t, uint32_t peer_id)
+{
+    for (int i = 0; i < t->peer_count; i++) {
+        if (t->peers[i].id == peer_id) {
+            if (t->peers[i].enet_peer)
+                enet_peer_disconnect(t->peers[i].enet_peer, 0);
+            memmove(&t->peers[i], &t->peers[i + 1],
+                    sizeof(jbn_peer_t) * (t->peer_count - i - 1));
+            t->peer_count--;
+            return 0;
+        }
+    }
+    return -1;
+}

@@ -47,6 +47,9 @@ endif()
 # Core library (portable)
 add_subdirectory(core)
 
+# Shared SDL2 GUI library
+add_subdirectory(gui)
+
 if(JBN_BUILD_DAEMON)
     add_subdirectory(daemon)
 endif()

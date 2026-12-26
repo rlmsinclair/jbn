@@ -35,10 +35,10 @@ jbn-daemon          Background service: DHT node, matchmaking engine,
 jbn-hook.sprx       PS5 payload: hooks NpMatching2/CppWebApi, translates
                     game API calls to IPC commands for the daemon
 
-jbn-app.elf         PS5 companion app: network status, game browser,
-                    diagnostics, settings, module management
+jbn-app.elf         SDL2 companion app: network status, game browser,
+                    diagnostics, settings, module management (PS5 + PC)
 
-jbn-pc              PC companion app (terminal UI)
+gui/                Shared SDL2/SDL2_ttf GUI library used by the companion app
 
 steam_api64.dll     Steam DLL proxy for PC crossplay — intercepts
                     ISteamMatchmaking and routes through JBN
@@ -54,6 +54,7 @@ modules/            Per-game matchmaking logic (PS5 .sprx + PC .dll)
 - **Auto host selection** — Best-connection host picked automatically, with failover on disconnect
 - **Ed25519 identity** — Cryptographic node identity, no accounts needed
 - **PC crossplay** — Steam hook proxy puts PC and PS5 players on the same DHT
+- **Cross-platform SDL2 companion app** — Unified GUI for PS5 and PC (macOS/Linux/Windows)
 - **Voice chat** — Push-to-talk with PCM16/Opus codec support
 - **LAN discovery** — mDNS for instant local peer finding
 - **Module distribution** — DHT-based module updates with Ed25519 signature verification
@@ -66,6 +67,7 @@ modules/            Per-game matchmaking logic (PS5 .sprx + PC .dll)
 - CMake 3.20+
 - C11 compiler
 - jansson, enet, mbedtls 3.x
+- SDL2, SDL2_ttf (PC builds: `brew install sdl2 sdl2_ttf` on macOS, `apt install libsdl2-dev libsdl2-ttf-dev` on Linux)
 
 ### PS5
 
@@ -91,7 +93,7 @@ cmake .. -DJBN_BUILD_PC=ON
 make -j$(nproc)
 ```
 
-Outputs: `jbn-daemon.elf`, `jbn-pc`, `steam_api64.so`/`.dll`, game module `.dylib`/`.dll` files.
+Outputs: `jbn-daemon.elf`, `jbn-app`, `steam_api64.so`/`.dll`, game module `.dylib`/`.dll` files.
 
 ## Quick install
 
@@ -141,9 +143,9 @@ Pre-built binaries are also available on the [Releases](../../releases) page. Se
 core/           Portable library: DHT, transport, NAT, relay, identity, IPC
 daemon/         Background service (event loop, session management)
 hook/           PS5 payload (NpMatching2 + CppWebApi hooks, SFO parser)
-app/            PS5 companion homebrew app (SDL2 UI)
+app/            Cross-platform SDL2 companion app (PS5 + PC)
+gui/            Shared SDL2/SDL2_ttf GUI library (widgets, theming, layout)
 pc/hook/        Steam DLL proxy hook
-pc/app/         PC terminal companion app
 pc/modules/     PC game modules
 modules/        PS5 game modules (Bloodborne, Nightreign, It Takes Two)
 third_party/    Vendored dependencies (jech/dht)
