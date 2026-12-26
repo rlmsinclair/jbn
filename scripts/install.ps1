@@ -15,6 +15,8 @@
 param(
     [switch]$Uninstall,
     [string]$PS5,
+    [switch]$PS5Uninstall,
+    [string]$PS5UninstallIP,
     [string]$InstallDir
 )
 
@@ -275,6 +277,75 @@ function Install-PS5 {
     Write-Ok "PS5 installation complete! Load jbn-daemon.elf via Payload Manager."
 }
 
+# --- PS5 Uninstall via FTP ---
+
+function Uninstall-PS5 {
+    param([string]$IP)
+
+    if (-not $IP) {
+        Write-Err "Usage: .\install.ps1 -PS5Uninstall -PS5UninstallIP <PS5_IP_ADDRESS>"
+        exit 1
+    }
+
+    Write-Info "Uninstalling JBN from PS5 at $IP..."
+
+    $ftpBase = "ftp://${IP}:2121/data/jbn"
+
+    try {
+        # List and delete module files
+        $request = [System.Net.FtpWebRequest]::Create("$ftpBase/modules/")
+        $request.Method = [System.Net.WebRequestMethods+Ftp]::ListDirectory
+        $response = $request.GetResponse()
+        $reader = New-Object System.IO.StreamReader($response.GetResponseStream())
+        while (-not $reader.EndOfStream) {
+            $f = $reader.ReadLine()
+            if ($f) {
+                Write-Info "  Removing modules/$f..."
+                $del = [System.Net.FtpWebRequest]::Create("$ftpBase/modules/$f")
+                $del.Method = [System.Net.WebRequestMethods+Ftp]::DeleteFile
+                $del.GetResponse() | Out-Null
+            }
+        }
+        $reader.Close()
+        $response.Close()
+
+        # Remove modules directory
+        $rmd = [System.Net.FtpWebRequest]::Create("$ftpBase/modules")
+        $rmd.Method = [System.Net.WebRequestMethods+Ftp]::RemoveDirectory
+        $rmd.GetResponse() | Out-Null
+    } catch {
+        Write-Warn "  modules/ directory not found or already removed"
+    }
+
+    try {
+        # List and delete top-level files
+        $request = [System.Net.FtpWebRequest]::Create("$ftpBase/")
+        $request.Method = [System.Net.WebRequestMethods+Ftp]::ListDirectory
+        $response = $request.GetResponse()
+        $reader = New-Object System.IO.StreamReader($response.GetResponseStream())
+        while (-not $reader.EndOfStream) {
+            $f = $reader.ReadLine()
+            if ($f -and $f -ne "modules") {
+                Write-Info "  Removing $f..."
+                $del = [System.Net.FtpWebRequest]::Create("$ftpBase/$f")
+                $del.Method = [System.Net.WebRequestMethods+Ftp]::DeleteFile
+                $del.GetResponse() | Out-Null
+            }
+        }
+        $reader.Close()
+        $response.Close()
+
+        # Remove jbn directory
+        $rmd = [System.Net.FtpWebRequest]::Create($ftpBase)
+        $rmd.Method = [System.Net.WebRequestMethods+Ftp]::RemoveDirectory
+        $rmd.GetResponse() | Out-Null
+    } catch {
+        Write-Warn "  /data/jbn/ not found or already removed"
+    }
+
+    Write-Ok "JBN removed from PS5."
+}
+
 # --- Uninstall ---
 
 function Uninstall-JBN {
@@ -324,6 +395,8 @@ Write-Host ""
 
 if ($Uninstall) {
     Uninstall-JBN
+} elseif ($PS5Uninstall) {
+    Uninstall-PS5 -IP $PS5UninstallIP
 } elseif ($PS5) {
     Install-PS5 -IP $PS5
 } else {

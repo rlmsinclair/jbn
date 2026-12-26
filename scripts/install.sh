@@ -297,6 +297,50 @@ UNIT
 
 # --- PS5 install via FTP ---
 
+uninstall_ps5() {
+    local ps5_ip="${1:-}"
+    if [ -z "$ps5_ip" ]; then
+        die "Usage: $0 --ps5-uninstall <PS5_IP_ADDRESS>
+  Removes JBN from a jailbroken PS5 via FTP (port 2121)."
+    fi
+
+    info "Uninstalling JBN from PS5 at $ps5_ip..."
+
+    # List and delete all files in /data/jbn/
+    local filelist
+    filelist="$(curl -s --list-only "ftp://$ps5_ip:2121/data/jbn/" 2>/dev/null || true)"
+
+    if [ -z "$filelist" ]; then
+        warn "Nothing found at /data/jbn/ — already uninstalled?"
+        return 0
+    fi
+
+    # Delete module files first
+    local modlist
+    modlist="$(curl -s --list-only "ftp://$ps5_ip:2121/data/jbn/modules/" 2>/dev/null || true)"
+    if [ -n "$modlist" ]; then
+        while IFS= read -r f; do
+            [ -z "$f" ] && continue
+            info "  Removing modules/$f..."
+            curl -s "ftp://$ps5_ip:2121" -Q "DELE /data/jbn/modules/$f" 2>/dev/null || true
+        done <<< "$modlist"
+        curl -s "ftp://$ps5_ip:2121" -Q "RMD /data/jbn/modules" 2>/dev/null || true
+    fi
+
+    # Delete top-level files
+    while IFS= read -r f; do
+        [ -z "$f" ] && continue
+        [ "$f" = "modules" ] && continue
+        info "  Removing $f..."
+        curl -s "ftp://$ps5_ip:2121" -Q "DELE /data/jbn/$f" 2>/dev/null || true
+    done <<< "$filelist"
+
+    # Remove directory
+    curl -s "ftp://$ps5_ip:2121" -Q "RMD /data/jbn" 2>/dev/null || true
+
+    ok "JBN removed from PS5."
+}
+
 install_ps5() {
     local ps5_ip="${1:-}"
     if [ -z "$ps5_ip" ]; then
@@ -409,16 +453,20 @@ main() {
         --ps5)
             install_ps5 "${2:-}"
             ;;
+        --ps5-uninstall)
+            uninstall_ps5 "${2:-}"
+            ;;
         --uninstall)
             uninstall
             ;;
         --help|-h)
             echo "Usage: $0 [options]"
             echo ""
-            echo "  (no args)         Install JBN for PC (auto-detect platform)"
-            echo "  --ps5 <IP>        Install JBN to PS5 via FTP"
-            echo "  --uninstall       Remove JBN and restore Steam hooks"
-            echo "  --help            Show this help"
+            echo "  (no args)              Install JBN for PC (auto-detect platform)"
+            echo "  --ps5 <IP>             Install JBN to PS5 via FTP"
+            echo "  --ps5-uninstall <IP>   Remove JBN from PS5 via FTP"
+            echo "  --uninstall            Remove JBN and restore Steam hooks"
+            echo "  --help                 Show this help"
             echo ""
             echo "Environment:"
             echo "  JBN_HOME          Override install directory (default: ~/.jbn)"
