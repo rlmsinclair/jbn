@@ -399,9 +399,7 @@ int jbn_dht_save_nodes(const jbn_dht_node_t *node, const char *path)
     struct sockaddr_in6 sins6[128];
     int num6 = node->ipv6 ? 128 : 0;
 
-    if (dht_get_nodes(sins, &num,
-                      node->ipv6 ? sins6 : NULL,
-                      node->ipv6 ? &num6 : NULL) < 0)
+    if (dht_get_nodes(sins, &num, sins6, &num6) < 0)
         return -1;
 
     /* Save IPv4 nodes */
@@ -526,7 +524,9 @@ int jbn_dht_good_nodes(const jbn_dht_node_t *node)
 {
     struct sockaddr_in sins[256];
     int num = 256;
-    dht_get_nodes(sins, &num, NULL, NULL);
+    struct sockaddr_in6 sins6[1];
+    int num6 = 0;
+    dht_get_nodes(sins, &num, sins6, &num6);
     return num;
 }
 
@@ -534,9 +534,11 @@ int jbn_dht_good_nodes6(const jbn_dht_node_t *node)
 {
     if (!node->ipv6 || node->sock6 < 0)
         return 0;
+    struct sockaddr_in sins[1];
+    int num = 0;
     struct sockaddr_in6 sins6[256];
     int num6 = 256;
-    dht_get_nodes(NULL, NULL, sins6, &num6);
+    dht_get_nodes(sins, &num, sins6, &num6);
     return num6;
 }
 
@@ -550,7 +552,9 @@ int jbn_dht_get_reflect_peers(const jbn_dht_node_t *node,
 {
     struct sockaddr_in all[128];
     int total = 128;
-    dht_get_nodes(all, &total, NULL, NULL);
+    struct sockaddr_in6 unused6[1];
+    int unused6_n = 0;
+    dht_get_nodes(all, &total, unused6, &unused6_n);
 
     if (total <= 0)
         return 0;
