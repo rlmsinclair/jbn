@@ -10,7 +10,7 @@
 #include "../../modules/common/module_api.h"
 
 #ifdef JBN_PLATFORM_PS5
-#include <kernel.h>  /* sceKernelLoadStartModule, sceKernelStopUnloadModule */
+#include <dlfcn.h>
 #endif
 
 /*
@@ -121,28 +121,20 @@ static int file_exists(const char *path)
  * hand us its dispatch table, so after this call returns successfully,
  * jbn_module_get_dispatch() will return the game module's dispatch.
  */
+static void *s_module_handle;
+
 static int load_game_module(const char *module_path)
 {
 #ifdef JBN_PLATFORM_PS5
-    /*
-     * sceKernelLoadStartModule(path, args_size, args, flags, option, result)
-     * Returns a module handle (>= 0) on success, negative on error.
-     */
-    int handle = sceKernelLoadStartModule(module_path, 0, NULL, 0, NULL, NULL);
-    if (handle < 0) {
-        fprintf(stderr, "[jbn-hook] sceKernelLoadStartModule failed: 0x%08x\n",
-                handle);
+    s_module_handle = dlopen(module_path, RTLD_NOW | RTLD_GLOBAL);
+    if (!s_module_handle) {
+        fprintf(stderr, "[jbn-hook] dlopen failed: %s\n", dlerror());
         return -1;
     }
 
-    fprintf(stderr, "[jbn-hook] Loaded module: %s (handle=%d)\n",
-            module_path, handle);
-    return handle;
+    fprintf(stderr, "[jbn-hook] Loaded module: %s\n", module_path);
+    return 0;
 #else
-    /*
-     * Non-PS5 builds: for development/testing, the module loading is
-     * a no-op. Game modules are linked statically in test builds.
-     */
     fprintf(stderr, "[jbn-hook] Module loading not available on this platform: %s\n",
             module_path);
     (void)module_path;
@@ -155,23 +147,14 @@ static int load_game_module(const char *module_path)
  */
 static void unload_game_module(int handle)
 {
-    if (handle < 0)
-        return;
+    (void)handle;
 
 #ifdef JBN_PLATFORM_PS5
-    /*
-     * sceKernelStopUnloadModule(handle, args_size, args, flags, option, result)
-     * This calls the module's module_stop() first, then unloads it.
-     */
-    int ret = sceKernelStopUnloadModule(handle, 0, NULL, 0, NULL, NULL);
-    if (ret < 0) {
-        fprintf(stderr, "[jbn-hook] sceKernelStopUnloadModule failed: 0x%08x\n",
-                ret);
-    } else {
-        fprintf(stderr, "[jbn-hook] Unloaded game module (handle=%d)\n", handle);
+    if (s_module_handle) {
+        dlclose(s_module_handle);
+        s_module_handle = NULL;
+        fprintf(stderr, "[jbn-hook] Unloaded game module\n");
     }
-#else
-    (void)handle;
 #endif
 }
 
