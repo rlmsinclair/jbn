@@ -539,7 +539,7 @@ static void ensure_data_dirs(void)
     jbn_platform_mkdir(modules);
 }
 
-int main(int argc, char *argv[])
+int jbn_daemon_main(int argc, char *argv[])
 {
     (void)argc;
     (void)argv;
