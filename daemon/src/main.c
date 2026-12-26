@@ -6,6 +6,7 @@
 #include "jbn/transport.h"
 #include "jbn/ipc.h"
 #include "jbn/matchmaking.h"
+#include "jbn/relay.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -34,6 +35,7 @@ typedef struct jbn_daemon {
     jbn_transport_t   *transport;
     jbn_ipc_server_t  *ipc;
     jbn_matchmaking_t *mm;
+    jbn_relay_ctx_t   *relay;
 
     /* Resolved paths */
     char path_config[512];
@@ -45,6 +47,7 @@ typedef struct jbn_daemon {
     uint64_t last_node_save;
     uint64_t last_nat_check;
     uint64_t last_dht_announce;
+    uint64_t last_relay_announce;
 } jbn_daemon_t;
 
 static void handle_ipc_msg(void *ctx, int client_fd, const jbn_ipc_msg_t *msg)
@@ -192,6 +195,20 @@ static void handle_ipc_msg(void *ctx, int client_fd, const jbn_ipc_msg_t *msg)
                  "{\"seq\":%u,\"status\":\"ok\",\"peer_count\":%d}",
                  seq, count);
         jbn_ipc_server_send(d->ipc, client_fd, seq, resp);
+
+    } else if (strcmp(cmd, "relay_status") == 0) {
+        int sessions = jbn_relay_active_sessions(d->relay);
+        int bw = jbn_relay_bandwidth_usage(d->relay);
+        char resp[256];
+        snprintf(resp, sizeof(resp),
+                 "{\"seq\":%u,\"status\":\"ok\","
+                 "\"relay_enabled\":%s,"
+                 "\"active_sessions\":%d,"
+                 "\"bandwidth_bps\":%d}",
+                 seq,
+                 d->config.relay_enabled ? "true" : "false",
+                 sessions, bw);
+        jbn_ipc_server_send(d->ipc, client_fd, seq, resp);
     }
 
     json_decref(root);
@@ -287,6 +304,14 @@ int main(int argc, char *argv[])
         return 1;
     }
 
+    /* Relay */
+    d.relay = jbn_relay_create(d.dht, d.transport, d.config.relay_bw_cap);
+    if (!d.relay) {
+        JBN_LOG_WARN("Failed to create relay context (non-fatal)");
+    } else if (d.config.relay_enabled) {
+        JBN_LOG_INFO("Relay enabled (bw cap: %d B/s)", d.config.relay_bw_cap);
+    }
+
     jbn_nat_discover(d.nat);
     d.last_nat_check = jbn_platform_time_s();
 
@@ -357,6 +382,9 @@ int main(int argc, char *argv[])
         /* Process matchmaking (services ENet events) */
         jbn_mm_process(d.mm);
 
+        /* Tick relay (forward data, expire sessions, enforce bw caps) */
+        jbn_relay_tick(d.relay);
+
         /* Periodic tasks */
         uint64_t now = jbn_platform_time_s();
 
@@ -374,11 +402,18 @@ int main(int argc, char *argv[])
             jbn_dht_announce(d.dht, bootstrap_key, d.config.dht_port);
             d.last_dht_announce = now;
         }
+
+        if (d.config.relay_enabled && d.relay &&
+            now - d.last_relay_announce >= JBN_DHT_REANNOUNCE_INTERVAL) {
+            jbn_relay_announce(d.relay);
+            d.last_relay_announce = now;
+        }
     }
 
     JBN_LOG_INFO("Shutting down");
 
     jbn_dht_save_nodes(d.dht, d.path_nodes);
+    jbn_relay_destroy(d.relay);
     jbn_mm_destroy(d.mm);
     jbn_ipc_server_destroy(d.ipc);
     jbn_transport_destroy(d.transport);

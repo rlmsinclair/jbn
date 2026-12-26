@@ -41,6 +41,12 @@ typedef enum jbn_msg_type {
     JBN_MSG_ROOM_STATE      = 0x40,
     JBN_MSG_MEMBER_LIST     = 0x41,
     JBN_MSG_ROOM_ATTR_UPDATE = 0x42,
+
+    /* Relay (for symmetric NAT / fallback) */
+    JBN_MSG_RELAY_CONNECT    = 0x50,
+    JBN_MSG_RELAY_ACCEPT     = 0x51,
+    JBN_MSG_RELAY_DATA       = 0x52,
+    JBN_MSG_RELAY_DISCONNECT = 0x53,
 } jbn_msg_type_t;
 
 /* Common header for all control messages */
@@ -120,6 +126,28 @@ typedef struct jbn_msg_member_list_entry {
     uint8_t  is_host;
     uint32_t rtt_ms;
 } __attribute__((packed)) jbn_msg_member_list_entry_t;
+
+/* --- Relay payloads (symmetric NAT fallback) --- */
+
+typedef struct jbn_msg_relay_connect {
+    uint8_t  sender_id[20];     /* Connecting peer's node_id */
+    uint8_t  target_id[20];     /* Desired peer's node_id */
+} __attribute__((packed)) jbn_msg_relay_connect_t;
+
+typedef struct jbn_msg_relay_accept {
+    uint8_t  session_token[8];  /* Relay-assigned session identifier */
+    uint8_t  peer_id[20];       /* The other peer in the session */
+} __attribute__((packed)) jbn_msg_relay_accept_t;
+
+typedef struct jbn_msg_relay_data {
+    uint8_t  session_token[8];  /* Session identifier */
+    /* Followed by payload: header.payload_len - 8 bytes */
+} __attribute__((packed)) jbn_msg_relay_data_t;
+
+typedef struct jbn_msg_relay_disconnect {
+    uint8_t  session_token[8];  /* Session identifier */
+    uint8_t  reason;            /* 0=normal, 1=timeout, 2=bw_exceeded, 3=error */
+} __attribute__((packed)) jbn_msg_relay_disconnect_t;
 
 /* Helper functions */
 static inline void jbn_msg_init(jbn_msg_header_t *hdr, jbn_msg_type_t type,

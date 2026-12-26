@@ -1,0 +1,16 @@
+{
+    "title_id": ["PPSA02342", "PPSA02343", "CUSA16742", "CUSA16746"],
+    "title": "It Takes Two",
+    "version": "1.0.0",
+    "jbn_api_version": 1,
+    "hook_target": "NpMatching2",
+    "max_players": 2,
+    "features": ["coop", "invite_only", "friend_pass", "crossplay"],
+    "room_attrs": {
+        "invite_code": {"type": "string", "max_len": 32},
+        "host_chapter_progress": {"type": "uint32"},
+        "friend_pass_flag": {"type": "uint32"},
+        "platform_id": {"type": "string", "max_len": 16},
+        "ea_account_id": {"type": "string", "max_len": 64}
+    }
+}

@@ -7,6 +7,7 @@ add_library(jbn-core STATIC
     src/transport.c
     src/ipc.c
     src/matchmaking.c
+    src/relay.c
 )
 
 target_include_directories(jbn-core PUBLIC include)

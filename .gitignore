@@ -4,7 +4,12 @@ build/
 *.elf
 *.sprx
 *.log
+*.dll
+*.so
+*.dylib
 .DS_Store
+__pycache__/
+*.pyc
 
 # Local config and runtime data
 /data/
