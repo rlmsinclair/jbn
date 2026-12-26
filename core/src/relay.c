@@ -11,6 +11,11 @@
 #include <arpa/inet.h>
 #endif
 
+#ifdef JBN_PLATFORM_WINDOWS
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#endif
+
 /* ------------------------------------------------------------------ */
 /* Helpers                                                            */
 /* ------------------------------------------------------------------ */
@@ -55,7 +60,7 @@ static int build_msg(uint8_t *buf, size_t buf_len,
 static int relay_sendto(int sock, const uint8_t *buf, size_t len,
                         const struct sockaddr_in *addr)
 {
-    return (int)sendto(sock, buf, len, 0,
+    return (int)sendto(sock, (const char *)buf, (int)len, 0,
                        (const struct sockaddr *)addr, sizeof(*addr));
 }
 
@@ -709,7 +714,11 @@ int jbn_relay_start(jbn_relay_t *relay)
     addr.sin_addr.s_addr = INADDR_ANY;
 
     if (bind(relay->sock, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
+#ifdef JBN_PLATFORM_WINDOWS
+        JBN_LOG_ERROR("relay: bind failed (WSA error %d)", WSAGetLastError());
+#else
         JBN_LOG_ERROR("relay: bind failed: %s", strerror(errno));
+#endif
         jbn_closesocket(relay->sock);
         relay->sock = -1;
         return -1;
@@ -860,7 +869,7 @@ void jbn_relay_tick(jbn_relay_t *relay)
         struct sockaddr_in from;
         socklen_t fromlen = sizeof(from);
 
-        int n = (int)recvfrom(relay->sock, buf, sizeof(buf), MSG_DONTWAIT,
+        int n = (int)recvfrom(relay->sock, (char *)buf, (int)sizeof(buf), 0,
                               (struct sockaddr *)&from, &fromlen);
         if (n <= 0)
             break;

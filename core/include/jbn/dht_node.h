@@ -42,6 +42,9 @@ typedef struct jbn_dht_node jbn_dht_node_t;
 jbn_dht_node_t *jbn_dht_create(const jbn_identity_t *id, int port);
 void             jbn_dht_destroy(jbn_dht_node_t *node);
 
+/* Enable IPv6 dual-stack. Must be called before jbn_dht_start(). */
+void jbn_dht_set_ipv6(jbn_dht_node_t *node, int enabled);
+
 int  jbn_dht_start(jbn_dht_node_t *node);
 void jbn_dht_stop(jbn_dht_node_t *node);
 
@@ -50,6 +53,9 @@ int  jbn_dht_periodic(jbn_dht_node_t *node, int fd_ready);
 
 /* Returns the DHT socket fd for use with poll/select */
 int  jbn_dht_fd(const jbn_dht_node_t *node);
+
+/* Returns the IPv6 DHT socket fd, or -1 if IPv6 is disabled */
+int  jbn_dht_fd6(const jbn_dht_node_t *node);
 
 /* Bootstrap from persisted nodes, hardcoded list, and BitTorrent DHT */
 int  jbn_dht_bootstrap(jbn_dht_node_t *node, const char *nodes_path);
@@ -77,6 +83,7 @@ int  jbn_dht_ping_node(jbn_dht_node_t *node,
 
 /* Get routing table stats */
 int  jbn_dht_good_nodes(const jbn_dht_node_t *node);
+int  jbn_dht_good_nodes6(const jbn_dht_node_t *node);
 int  jbn_dht_total_nodes(const jbn_dht_node_t *node);
 
 /* Get peers from routing table for NAT reflection.

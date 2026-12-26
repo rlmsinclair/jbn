@@ -2,6 +2,8 @@ add_library(jbn-hook SHARED
     src/module_start.c
     src/detour.c
     src/np_matching2.c
+    src/np_cppwebapi.c
+    src/sfo_parser.c
 )
 
 target_include_directories(jbn-hook PRIVATE

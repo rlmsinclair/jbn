@@ -2,9 +2,27 @@ add_executable(jbn-app
     src/main.c
 )
 
+find_package(PkgConfig QUIET)
+if(PkgConfig_FOUND)
+    pkg_check_modules(JANSSON IMPORTED_TARGET jansson)
+endif()
+if(NOT JANSSON_FOUND)
+    find_library(JANSSON_LIB jansson)
+    find_path(JANSSON_INC jansson.h)
+endif()
+
 target_link_libraries(jbn-app PRIVATE
     jbn-core
 )
+
+if(TARGET PkgConfig::JANSSON)
+    target_link_libraries(jbn-app PRIVATE PkgConfig::JANSSON)
+elseif(JANSSON_LIB)
+    target_link_libraries(jbn-app PRIVATE ${JANSSON_LIB})
+    if(JANSSON_INC)
+        target_include_directories(jbn-app PRIVATE ${JANSSON_INC})
+    endif()
+endif()
 
 # SDL2 is optional — build with -DJBN_HAS_SDL=ON when targeting PS5
 option(JBN_HAS_SDL "Build with SDL2 UI support" OFF)

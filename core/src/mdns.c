@@ -612,7 +612,7 @@ int jbn_mdns_announce(jbn_mdns_t *m)
     if (len < 0)
         return -1;
 
-    int rc = (int)sendto(m->sock, (const char *)pkt, (size_t)len, 0,
+    int rc = (int)sendto(m->sock, (const char *)pkt, (int)len, 0,
                          (struct sockaddr *)&m->mcast_addr,
                          sizeof(m->mcast_addr));
     if (rc < 0) {
@@ -640,7 +640,7 @@ int jbn_mdns_browse(jbn_mdns_t *m, jbn_mdns_browse_cb cb, void *ctx)
     if (len < 0)
         return -1;
 
-    int rc = (int)sendto(m->sock, (const char *)pkt, (size_t)len, 0,
+    int rc = (int)sendto(m->sock, (const char *)pkt, (int)len, 0,
                          (struct sockaddr *)&m->mcast_addr,
                          sizeof(m->mcast_addr));
     if (rc < 0) {
@@ -666,7 +666,7 @@ int jbn_mdns_tick(jbn_mdns_t *m)
         memset(&from, 0, sizeof(from));
         socklen_t fromlen = sizeof(from);
 
-        int rc = (int)recvfrom(m->sock, (char *)buf, sizeof(buf), 0,
+        int rc = (int)recvfrom(m->sock, (char *)buf, (int)sizeof(buf), 0,
                                (struct sockaddr *)&from, &fromlen);
         if (rc <= 0)
             break;

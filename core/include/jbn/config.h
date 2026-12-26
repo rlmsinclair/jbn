@@ -51,10 +51,14 @@
 
 #define JBN_MDNS_SERVICE  "_jbn._udp.local"
 
+/* IPv6 dual-stack: disabled by default, enabled via config */
+#define JBN_IPV6_ENABLED_DEFAULT  0
+
 typedef struct jbn_config {
     int dht_port;
     int p2p_port;
     int nat_port;
+    int ipv6_enabled;
     int relay_enabled;
     int relay_bw_cap;
     int auto_inject;

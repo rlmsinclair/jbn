@@ -1,4 +1,5 @@
 #include "np_matching2.h"
+#include "np_cppwebapi.h"
 #include "sfo_parser.h"
 
 #include <stdio.h>
@@ -174,6 +175,10 @@ static void unload_game_module(int handle)
 #endif
 }
 
+/* Track which hook sets were successfully installed */
+static int s_np_matching2_active;
+static int s_np_cppwebapi_active;
+
 /* PS5 module entry points */
 int module_start(size_t args, const void *argp)
 {
@@ -182,12 +187,50 @@ int module_start(size_t args, const void *argp)
 
     fprintf(stderr, "[jbn-hook] module_start: initializing hooks\n");
 
-    if (jbn_np_matching2_init() != 0) {
-        fprintf(stderr, "[jbn-hook] Failed to initialize NpMatching2 hooks\n");
+    s_np_matching2_active = 0;
+    s_np_cppwebapi_active = 0;
+
+    /*
+     * Detect which matchmaking API(s) the game uses and hook accordingly.
+     *
+     * Older games (pre-2023) use NpMatching2 exclusively.
+     * Newer games (2023+, e.g. ASTRO BOT) use CppWebApi exclusively.
+     * Some transitional games may link both libraries.
+     *
+     * We attempt to hook both; each init succeeds only if its library
+     * is loaded in the process. At least one must succeed.
+     */
+
+    int nm2_rc = jbn_np_matching2_init();
+    if (nm2_rc == 0) {
+        s_np_matching2_active = 1;
+        fprintf(stderr, "[jbn-hook] NpMatching2 hooks installed\n");
+    } else {
+        fprintf(stderr, "[jbn-hook] NpMatching2 not available "
+                "(library not loaded)\n");
+    }
+
+    int cwa_rc = jbn_np_cppwebapi_init();
+    if (cwa_rc == 0) {
+        s_np_cppwebapi_active = 1;
+        fprintf(stderr, "[jbn-hook] CppWebApi hooks installed\n");
+    } else {
+        fprintf(stderr, "[jbn-hook] CppWebApi not available "
+                "(library not loaded)\n");
+    }
+
+    if (!s_np_matching2_active && !s_np_cppwebapi_active) {
+        fprintf(stderr, "[jbn-hook] FATAL: Neither NpMatching2 nor CppWebApi "
+                "hooks could be installed\n");
         return -1;
     }
 
-    fprintf(stderr, "[jbn-hook] NpMatching2 hooks installed\n");
+    if (s_np_matching2_active && s_np_cppwebapi_active)
+        fprintf(stderr, "[jbn-hook] Both hook sets active (transitional game)\n");
+    else if (s_np_matching2_active)
+        fprintf(stderr, "[jbn-hook] NpMatching2 mode (legacy game)\n");
+    else
+        fprintf(stderr, "[jbn-hook] CppWebApi mode (modern game)\n");
 
     /* --- Auto-detect game and load the matching module --- */
 
@@ -263,7 +306,17 @@ int module_stop(size_t args, const void *argp)
         s_active_dispatch = NULL;
     }
 
-    jbn_np_matching2_cleanup();
+    if (s_np_matching2_active) {
+        jbn_np_matching2_cleanup();
+        s_np_matching2_active = 0;
+        fprintf(stderr, "[jbn-hook] NpMatching2 hooks removed\n");
+    }
+
+    if (s_np_cppwebapi_active) {
+        jbn_np_cppwebapi_cleanup();
+        s_np_cppwebapi_active = 0;
+        fprintf(stderr, "[jbn-hook] CppWebApi hooks removed\n");
+    }
 
     return 0;
 }

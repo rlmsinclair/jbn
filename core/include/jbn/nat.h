@@ -18,6 +18,8 @@ typedef enum jbn_nat_type {
 typedef struct jbn_nat_info {
     jbn_nat_type_t       type;
     struct sockaddr_in   public_addr;
+    struct sockaddr_in6  public_addr6;    /* Discovered IPv6 address (if enabled) */
+    int                  has_ipv6;        /* Non-zero if public_addr6 is valid */
     uint64_t             last_check;
 } jbn_nat_info_t;
 
@@ -49,11 +51,17 @@ typedef struct jbn_nat_engine jbn_nat_engine_t;
 jbn_nat_engine_t *jbn_nat_create(jbn_dht_node_t *dht, int nat_port);
 void              jbn_nat_destroy(jbn_nat_engine_t *engine);
 
+/* Enable IPv6 NAT discovery. Must be called before jbn_nat_start(). */
+void jbn_nat_set_ipv6(jbn_nat_engine_t *engine, int enabled);
+
 int  jbn_nat_start(jbn_nat_engine_t *engine);
 void jbn_nat_stop(jbn_nat_engine_t *engine);
 
 /* Returns the NAT socket fd for poll/select */
 int  jbn_nat_fd(const jbn_nat_engine_t *engine);
+
+/* Returns the IPv6 NAT socket fd, or -1 if IPv6 is disabled */
+int  jbn_nat_fd6(const jbn_nat_engine_t *engine);
 
 /* Process incoming NAT packet (call when fd is readable) */
 int  jbn_nat_process(jbn_nat_engine_t *engine);

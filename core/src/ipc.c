@@ -19,6 +19,13 @@
 #include <ws2tcpip.h>
 #endif
 
+/* Portable close for IPC file descriptors */
+#ifdef JBN_PLATFORM_WINDOWS
+#define ipc_close closesocket
+#else
+#define ipc_close close
+#endif
+
 #define MAX_IPC_CLIENTS 8
 
 struct jbn_ipc_server {
@@ -46,14 +53,21 @@ struct jbn_ipc_client {
 
 static int set_nonblocking(int fd)
 {
+#ifdef JBN_PLATFORM_WINDOWS
+    u_long mode = 1;
+    return ioctlsocket((SOCKET)fd, FIONBIO, &mode) == 0 ? 0 : -1;
+#else
     int flags = fcntl(fd, F_GETFL, 0);
     if (flags < 0)
         return -1;
     return fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+#endif
 }
 
 static int send_framed(int fd, uint32_t seq, const char *json)
 {
+    (void)seq;
+
     size_t json_len = strlen(json);
     if (json_len > JBN_IPC_MAX_MSG_SIZE)
         return -1;
@@ -65,6 +79,15 @@ static int send_framed(int fd, uint32_t seq, const char *json)
     header[2] = (frame_len >> 16) & 0xFF;
     header[3] = (frame_len >> 24) & 0xFF;
 
+#ifdef JBN_PLATFORM_WINDOWS
+    /* Windows lacks sendmsg/iovec -- use two send() calls.
+     * TCP_NODELAY would help here, but for small IPC messages this is fine. */
+    int s1 = send((SOCKET)fd, (const char *)header, JBN_IPC_HEADER_SIZE, 0);
+    if (s1 != JBN_IPC_HEADER_SIZE)
+        return -1;
+    int s2 = send((SOCKET)fd, json, (int)json_len, 0);
+    return (s2 == (int)json_len) ? 0 : -1;
+#else
     struct iovec iov[2] = {
         { .iov_base = header, .iov_len = JBN_IPC_HEADER_SIZE },
         { .iov_base = (void *)json, .iov_len = json_len },
@@ -73,6 +96,7 @@ static int send_framed(int fd, uint32_t seq, const char *json)
 
     ssize_t sent = sendmsg(fd, &msg, 0);
     return (sent == (ssize_t)(JBN_IPC_HEADER_SIZE + json_len)) ? 0 : -1;
+#endif
 }
 
 /* Try to extract complete messages from a receive buffer */
@@ -132,7 +156,34 @@ jbn_ipc_server_t *jbn_ipc_server_create(const char *sock_path,
     for (int i = 0; i < MAX_IPC_CLIENTS; i++)
         srv->client_fds[i] = -1;
 
-    /* Remove stale socket */
+#ifdef JBN_IPC_USE_TCP
+    /* Windows: TCP loopback on 127.0.0.1:JBN_IPC_TCP_PORT */
+    (void)sock_path;  /* Path unused on Windows */
+
+    srv->listen_fd = (int)socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (srv->listen_fd < 0) {
+        free(srv);
+        return NULL;
+    }
+
+    int opt = 1;
+    setsockopt((SOCKET)srv->listen_fd, SOL_SOCKET, SO_REUSEADDR,
+               (const char *)&opt, sizeof(opt));
+
+    struct sockaddr_in addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family      = AF_INET;
+    addr.sin_port        = htons(JBN_IPC_TCP_PORT);
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+
+    if (bind((SOCKET)srv->listen_fd, (struct sockaddr *)&addr, sizeof(addr)) < 0 ||
+        listen((SOCKET)srv->listen_fd, 4) < 0) {
+        ipc_close(srv->listen_fd);
+        free(srv);
+        return NULL;
+    }
+#else
+    /* POSIX: Unix domain socket */
     unlink(sock_path);
 
     srv->listen_fd = socket(AF_UNIX, SOCK_STREAM, 0);
@@ -150,6 +201,7 @@ jbn_ipc_server_t *jbn_ipc_server_create(const char *sock_path,
         free(srv);
         return NULL;
     }
+#endif
 
     set_nonblocking(srv->listen_fd);
     return srv;
@@ -162,13 +214,15 @@ void jbn_ipc_server_destroy(jbn_ipc_server_t *srv)
 
     for (int i = 0; i < MAX_IPC_CLIENTS; i++) {
         if (srv->client_fds[i] >= 0)
-            close(srv->client_fds[i]);
+            ipc_close(srv->client_fds[i]);
     }
 
     if (srv->listen_fd >= 0)
-        close(srv->listen_fd);
+        ipc_close(srv->listen_fd);
 
+#ifdef JBN_IPC_USE_UNIX
     unlink(srv->sock_path);
+#endif
     free(srv);
 }
 
@@ -179,7 +233,11 @@ int jbn_ipc_server_fd(const jbn_ipc_server_t *srv)
 
 int jbn_ipc_server_accept(jbn_ipc_server_t *srv)
 {
+#ifdef JBN_PLATFORM_WINDOWS
+    int fd = (int)accept((SOCKET)srv->listen_fd, NULL, NULL);
+#else
     int fd = accept(srv->listen_fd, NULL, NULL);
+#endif
     if (fd < 0)
         return -1;
 
@@ -195,7 +253,7 @@ int jbn_ipc_server_accept(jbn_ipc_server_t *srv)
     }
 
     /* No slot available */
-    close(fd);
+    ipc_close(fd);
     return -1;
 }
 
@@ -211,14 +269,21 @@ int jbn_ipc_server_process(jbn_ipc_server_t *srv, int client_fd)
     if (slot < 0)
         return -1;
 
+#ifdef JBN_PLATFORM_WINDOWS
+    int n = recv((SOCKET)client_fd,
+                 (char *)(srv->recv_bufs[slot].buf + srv->recv_bufs[slot].used),
+                 (int)(sizeof(srv->recv_bufs[slot].buf) - srv->recv_bufs[slot].used),
+                 0);
+#else
     ssize_t n = recv(client_fd,
                      srv->recv_bufs[slot].buf + srv->recv_bufs[slot].used,
                      sizeof(srv->recv_bufs[slot].buf) - srv->recv_bufs[slot].used,
                      0);
+#endif
 
     if (n <= 0) {
         /* Client disconnected */
-        close(client_fd);
+        ipc_close(client_fd);
         srv->client_fds[slot] = -1;
         srv->recv_bufs[slot].used = 0;
         srv->client_count--;
@@ -278,7 +343,7 @@ void jbn_ipc_client_destroy(jbn_ipc_client_t *cli)
     if (!cli)
         return;
     if (cli->fd >= 0)
-        close(cli->fd);
+        ipc_close(cli->fd);
     free(cli);
 }
 
@@ -292,6 +357,25 @@ int jbn_ipc_client_connect(jbn_ipc_client_t *cli)
     if (cli->fd >= 0)
         return 0;
 
+#ifdef JBN_IPC_USE_TCP
+    /* Windows: connect to TCP loopback */
+    cli->fd = (int)socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (cli->fd < 0)
+        return -1;
+
+    struct sockaddr_in addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family      = AF_INET;
+    addr.sin_port        = htons(JBN_IPC_TCP_PORT);
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+
+    if (connect((SOCKET)cli->fd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
+        ipc_close(cli->fd);
+        cli->fd = -1;
+        return -1;
+    }
+#else
+    /* POSIX: Unix domain socket */
     cli->fd = socket(AF_UNIX, SOCK_STREAM, 0);
     if (cli->fd < 0)
         return -1;
@@ -304,6 +388,7 @@ int jbn_ipc_client_connect(jbn_ipc_client_t *cli)
         cli->fd = -1;
         return -1;
     }
+#endif
 
     set_nonblocking(cli->fd);
     return 0;
@@ -321,10 +406,17 @@ int jbn_ipc_client_recv(jbn_ipc_client_t *cli, jbn_ipc_msg_t *msg)
     if (cli->fd < 0)
         return -1;
 
+#ifdef JBN_PLATFORM_WINDOWS
+    int n = recv((SOCKET)cli->fd,
+                 (char *)(cli->recv_buf + cli->recv_used),
+                 (int)(sizeof(cli->recv_buf) - cli->recv_used),
+                 0);
+#else
     ssize_t n = recv(cli->fd,
                      cli->recv_buf + cli->recv_used,
                      sizeof(cli->recv_buf) - cli->recv_used,
                      MSG_DONTWAIT);
+#endif
 
     if (n > 0)
         cli->recv_used += n;

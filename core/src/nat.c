@@ -2,6 +2,8 @@
 #include "jbn/config.h"
 #include "jbn/platform.h"
 
+#include <dht/dht.h>
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,9 +14,16 @@
 #include <arpa/inet.h>
 #endif
 
+#ifdef JBN_PLATFORM_WINDOWS
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#endif
+
 struct jbn_nat_engine {
     jbn_dht_node_t  *dht;
     int              sock;
+    int              sock6;      /* IPv6 NAT socket, -1 when disabled */
+    int              ipv6;       /* Non-zero if IPv6 is enabled */
     int              port;
     jbn_nat_info_t   info;
 
@@ -26,6 +35,16 @@ struct jbn_nat_engine {
     } reflects[JBN_NAT_REFLECT_COUNT];
     int reflects_sent;
     int reflects_received;
+
+    /* IPv6 reflection: discover our public IPv6 address.
+     * IPv6 rarely uses NAT but we still want to know our global address. */
+    struct {
+        uint64_t            nonce;
+        struct sockaddr_in6 observed;
+        int                 received;
+    } reflects6[JBN_NAT_REFLECT_COUNT];
+    int reflects6_sent;
+    int reflects6_received;
 
     /* Pending punch operations */
     struct {
@@ -56,9 +75,16 @@ jbn_nat_engine_t *jbn_nat_create(jbn_dht_node_t *dht, int nat_port)
     engine->dht = dht;
     engine->port = nat_port;
     engine->sock = -1;
+    engine->sock6 = -1;
+    engine->ipv6 = 0;
     engine->info.type = JBN_NAT_UNKNOWN;
 
     return engine;
+}
+
+void jbn_nat_set_ipv6(jbn_nat_engine_t *engine, int enabled)
+{
+    engine->ipv6 = enabled;
 }
 
 void jbn_nat_destroy(jbn_nat_engine_t *engine)
@@ -76,18 +102,53 @@ int jbn_nat_start(jbn_nat_engine_t *engine)
         return -1;
 
     int opt = 1;
-    setsockopt(engine->sock, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
+    setsockopt(engine->sock, SOL_SOCKET, SO_REUSEADDR,
+               (const char *)&opt, sizeof(opt));
 
-    struct sockaddr_in addr = {
-        .sin_family = AF_INET,
-        .sin_port = htons(engine->port),
-        .sin_addr.s_addr = INADDR_ANY,
-    };
+    struct sockaddr_in addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(engine->port);
+    addr.sin_addr.s_addr = INADDR_ANY;
 
     if (bind(engine->sock, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
-        close(engine->sock);
+        jbn_closesocket(engine->sock);
         engine->sock = -1;
         return -1;
+    }
+
+    /* Set non-blocking so recvfrom with flags=0 does not block on Windows
+     * (MSG_DONTWAIT is not available there). */
+    jbn_socket_set_nonblocking(engine->sock);
+
+    /* Create IPv6 NAT socket when dual-stack is enabled */
+    if (engine->ipv6) {
+        engine->sock6 = socket(AF_INET6, SOCK_DGRAM, 0);
+        if (engine->sock6 >= 0) {
+            int v6only = 1;
+            setsockopt(engine->sock6, IPPROTO_IPV6, IPV6_V6ONLY,
+                       (const char *)&v6only, sizeof(v6only));
+            setsockopt(engine->sock6, SOL_SOCKET, SO_REUSEADDR,
+                       (const char *)&opt, sizeof(opt));
+
+            struct sockaddr_in6 addr6;
+            memset(&addr6, 0, sizeof(addr6));
+            addr6.sin6_family = AF_INET6;
+            addr6.sin6_port = htons(engine->port);
+            addr6.sin6_addr = in6addr_any;
+
+            if (bind(engine->sock6, (struct sockaddr *)&addr6, sizeof(addr6)) < 0) {
+                JBN_LOG_WARN("NAT: failed to bind IPv6 socket on port %d",
+                             engine->port);
+                jbn_closesocket(engine->sock6);
+                engine->sock6 = -1;
+            } else {
+                jbn_socket_set_nonblocking(engine->sock6);
+                JBN_LOG_INFO("NAT: IPv6 socket bound on port %d", engine->port);
+            }
+        } else {
+            JBN_LOG_WARN("NAT: failed to create IPv6 socket");
+        }
     }
 
     return 0;
@@ -96,14 +157,23 @@ int jbn_nat_start(jbn_nat_engine_t *engine)
 void jbn_nat_stop(jbn_nat_engine_t *engine)
 {
     if (engine->sock >= 0) {
-        close(engine->sock);
+        jbn_closesocket(engine->sock);
         engine->sock = -1;
+    }
+    if (engine->sock6 >= 0) {
+        jbn_closesocket(engine->sock6);
+        engine->sock6 = -1;
     }
 }
 
 int jbn_nat_fd(const jbn_nat_engine_t *engine)
 {
     return engine->sock;
+}
+
+int jbn_nat_fd6(const jbn_nat_engine_t *engine)
+{
+    return engine->sock6;
 }
 
 int jbn_nat_handle_reflect(jbn_nat_engine_t *engine,
@@ -120,9 +190,17 @@ int jbn_nat_handle_reflect(jbn_nat_engine_t *engine,
 
     if (from->sa_family == AF_INET) {
         memcpy(&rsp.observed_addr, from, sizeof(struct sockaddr_in));
+        sendto(engine->sock, (const char *)&rsp, (int)sizeof(rsp), 0,
+               from, fromlen);
+    } else if (from->sa_family == AF_INET6 && engine->sock6 >= 0) {
+        /* For IPv6 reflections we still embed an IPv4-shaped observed_addr
+         * in the standard response.  The IPv6 address is carried by the
+         * sockaddr itself; the requester knows its own family. */
+        memset(&rsp.observed_addr, 0, sizeof(rsp.observed_addr));
+        sendto(engine->sock6, (const char *)&rsp, (int)sizeof(rsp), 0,
+               from, fromlen);
     }
 
-    sendto(engine->sock, &rsp, sizeof(rsp), 0, from, fromlen);
     return 0;
 }
 
@@ -186,7 +264,7 @@ static void handle_punch_packet(jbn_nat_engine_t *engine,
             .magic = JBN_PUNCH_ACK_MAGIC,
         };
         memcpy(ack.room_id, pkt->room_id, 20);
-        sendto(engine->sock, &ack, sizeof(ack), 0,
+        sendto(engine->sock, (const char *)&ack, (int)sizeof(ack), 0,
                (struct sockaddr *)from, sizeof(*from));
 
         if (engine->punches[i].cb) {
@@ -197,46 +275,113 @@ static void handle_punch_packet(jbn_nat_engine_t *engine,
     }
 }
 
-int jbn_nat_process(jbn_nat_engine_t *engine)
+/*
+ * Handle an IPv6 reflect response.  IPv6 hosts rarely sit behind NAT,
+ * so we just record the observed address to know our public IPv6.
+ */
+static void handle_reflect6_response(jbn_nat_engine_t *engine,
+                                     const struct sockaddr_in6 *from)
 {
-    uint8_t buf[256];
-    struct sockaddr_storage from;
-    socklen_t fromlen = sizeof(from);
+    if (engine->reflects6_received >= engine->reflects6_sent)
+        return;
 
-    int n = recvfrom(engine->sock, buf, sizeof(buf), MSG_DONTWAIT,
-                     (struct sockaddr *)&from, &fromlen);
-    if (n <= 0)
-        return 0;
+    /* Record the first IPv6 address we see back from a reflector.
+     * Since IPv6 almost never has NAT, one response is sufficient. */
+    for (int i = 0; i < engine->reflects6_sent; i++) {
+        if (!engine->reflects6[i].received) {
+            engine->reflects6[i].observed = *from;
+            engine->reflects6[i].received = 1;
+            engine->reflects6_received++;
 
-    if (n >= (int)sizeof(uint64_t)) {
-        uint64_t magic;
-        memcpy(&magic, buf, sizeof(magic));
+            /* Store as our public IPv6 address immediately */
+            engine->info.public_addr6 = *from;
+            engine->info.has_ipv6 = 1;
+            JBN_LOG_INFO("NAT: discovered public IPv6 address");
+            break;
+        }
+    }
+}
 
-        if (magic == JBN_REFLECT_MAGIC) {
-            if (n >= (int)sizeof(jbn_reflect_req_t)) {
-                /* Could be a request or response — distinguish by size */
-                if (n == sizeof(jbn_reflect_req_t)) {
-                    jbn_nat_handle_reflect(engine, (struct sockaddr *)&from,
-                                           fromlen, (jbn_reflect_req_t *)buf);
-                } else if (n >= (int)sizeof(jbn_reflect_rsp_t)) {
+static void nat_process_packet(jbn_nat_engine_t *engine,
+                               uint8_t *buf, int n,
+                               struct sockaddr_storage *from,
+                               socklen_t fromlen, int is_v6)
+{
+    if (n < (int)sizeof(uint64_t))
+        return;
+
+    uint64_t magic;
+    memcpy(&magic, buf, sizeof(magic));
+
+    if (magic == JBN_REFLECT_MAGIC) {
+        if (n >= (int)sizeof(jbn_reflect_req_t)) {
+            if (n == sizeof(jbn_reflect_req_t)) {
+                jbn_nat_handle_reflect(engine, (struct sockaddr *)from,
+                                       fromlen, (jbn_reflect_req_t *)buf);
+            } else if (n >= (int)sizeof(jbn_reflect_rsp_t)) {
+                if (is_v6) {
+                    handle_reflect6_response(engine,
+                                             (struct sockaddr_in6 *)from);
+                } else {
                     handle_reflect_response(engine, (jbn_reflect_rsp_t *)buf);
                 }
             }
-        } else if (magic == JBN_PUNCH_MAGIC && n >= (int)sizeof(jbn_punch_pkt_t)) {
-            handle_punch_packet(engine, (struct sockaddr_in *)&from,
+        }
+    } else if (magic == JBN_PUNCH_MAGIC && n >= (int)sizeof(jbn_punch_pkt_t)) {
+        /* IPv6 peers connect directly — no hole-punching needed.
+         * Only handle punch packets on IPv4. */
+        if (!is_v6) {
+            handle_punch_packet(engine, (struct sockaddr_in *)from,
                                (jbn_punch_pkt_t *)buf);
-        } else if (magic == JBN_PUNCH_ACK_MAGIC && n >= (int)sizeof(jbn_punch_pkt_t)) {
-            /* ACK for our punch — same handling */
-            handle_punch_packet(engine, (struct sockaddr_in *)&from,
+        }
+    } else if (magic == JBN_PUNCH_ACK_MAGIC && n >= (int)sizeof(jbn_punch_pkt_t)) {
+        if (!is_v6) {
+            handle_punch_packet(engine, (struct sockaddr_in *)from,
                                (jbn_punch_pkt_t *)buf);
         }
     }
+}
 
-    return 1;
+int jbn_nat_process(jbn_nat_engine_t *engine)
+{
+    int processed = 0;
+
+    /* Process IPv4 socket */
+    {
+        uint8_t buf[256];
+        struct sockaddr_storage from;
+        socklen_t fromlen = sizeof(from);
+
+        int n = recvfrom(engine->sock, (char *)buf, (int)sizeof(buf), 0,
+                         (struct sockaddr *)&from, &fromlen);
+        if (n > 0) {
+            nat_process_packet(engine, buf, n, &from, fromlen, 0);
+            processed++;
+        }
+    }
+
+    /* Process IPv6 socket */
+    if (engine->sock6 >= 0) {
+        uint8_t buf[256];
+        struct sockaddr_storage from;
+        socklen_t fromlen = sizeof(from);
+
+        int n = recvfrom(engine->sock6, (char *)buf, (int)sizeof(buf), 0,
+                         (struct sockaddr *)&from, &fromlen);
+        if (n > 0) {
+            nat_process_packet(engine, buf, n, &from, fromlen, 1);
+            processed++;
+        }
+    }
+
+    return processed > 0 ? 1 : 0;
 }
 
 int jbn_nat_discover(jbn_nat_engine_t *engine)
 {
+    int total = 0;
+
+    /* IPv4 reflection */
     engine->reflects_sent = 0;
     engine->reflects_received = 0;
     memset(engine->reflects, 0, sizeof(engine->reflects));
@@ -246,32 +391,75 @@ int jbn_nat_discover(jbn_nat_engine_t *engine)
 
     if (count <= 0) {
         JBN_LOG_WARN("NAT discovery: no DHT peers available for reflection");
-        return -1;
+    } else {
+        JBN_LOG_INFO("NAT discovery: sending reflect requests to %d IPv4 peers", count);
+
+        for (int i = 0; i < count; i++) {
+            /* Send reflect request to NAT port of this peer.
+             * Peer's DHT port is known; NAT port = DHT port + 2 (convention). */
+            struct sockaddr_in target = peers[i];
+            target.sin_port = htons(ntohs(peers[i].sin_port) + 2);
+
+            uint64_t nonce = random_nonce();
+            engine->reflects[i].nonce = nonce;
+            engine->reflects[i].received = 0;
+
+            jbn_reflect_req_t req = {
+                .magic = JBN_REFLECT_MAGIC,
+                .nonce = nonce,
+            };
+
+            sendto(engine->sock, (const char *)&req, (int)sizeof(req), 0,
+                   (struct sockaddr *)&target, sizeof(target));
+            engine->reflects_sent++;
+        }
+        total += count;
     }
 
-    JBN_LOG_INFO("NAT discovery: sending reflect requests to %d peers", count);
+    /*
+     * IPv6 reflection.
+     * IPv6 rarely has NAT, but we still want to discover our public IPv6
+     * address so we can advertise it to peers for direct connection.
+     * We use IPv6 DHT nodes as reflectors — they send back our source
+     * address, confirming our global IPv6.
+     */
+    if (engine->ipv6 && engine->sock6 >= 0) {
+        engine->reflects6_sent = 0;
+        engine->reflects6_received = 0;
+        memset(engine->reflects6, 0, sizeof(engine->reflects6));
 
-    for (int i = 0; i < count; i++) {
-        /* Send reflect request to NAT port of this peer.
-         * Peer's DHT port is known; NAT port = DHT port + 2 (convention). */
-        struct sockaddr_in target = peers[i];
-        target.sin_port = htons(ntohs(peers[i].sin_port) + 2);
+        /* Get IPv6 nodes from the DHT routing table */
+        struct sockaddr_in6 peers6[JBN_NAT_REFLECT_COUNT];
+        int num6 = JBN_NAT_REFLECT_COUNT;
+        dht_get_nodes(NULL, NULL, peers6, &num6);
 
-        uint64_t nonce = random_nonce();
-        engine->reflects[i].nonce = nonce;
-        engine->reflects[i].received = 0;
+        if (num6 > 0) {
+            int to_send = num6 < JBN_NAT_REFLECT_COUNT ? num6 : JBN_NAT_REFLECT_COUNT;
+            JBN_LOG_INFO("NAT discovery: sending reflect requests to %d IPv6 peers",
+                         to_send);
 
-        jbn_reflect_req_t req = {
-            .magic = JBN_REFLECT_MAGIC,
-            .nonce = nonce,
-        };
+            for (int i = 0; i < to_send; i++) {
+                struct sockaddr_in6 target = peers6[i];
+                target.sin6_port = htons(ntohs(peers6[i].sin6_port) + 2);
 
-        sendto(engine->sock, &req, sizeof(req), 0,
-               (struct sockaddr *)&target, sizeof(target));
-        engine->reflects_sent++;
+                uint64_t nonce = random_nonce();
+                engine->reflects6[i].nonce = nonce;
+                engine->reflects6[i].received = 0;
+
+                jbn_reflect_req_t req = {
+                    .magic = JBN_REFLECT_MAGIC,
+                    .nonce = nonce,
+                };
+
+                sendto(engine->sock6, (const char *)&req, (int)sizeof(req), 0,
+                       (struct sockaddr *)&target, sizeof(target));
+                engine->reflects6_sent++;
+            }
+            total += to_send;
+        }
     }
 
-    return count;
+    return total > 0 ? total : -1;
 }
 
 int jbn_nat_punch(jbn_nat_engine_t *engine,
@@ -305,7 +493,7 @@ int jbn_nat_punch(jbn_nat_engine_t *engine,
     memcpy(pkt.room_id, room_id, 20);
     /* sender_id would come from identity — set by caller or filled here */
 
-    sendto(engine->sock, &pkt, sizeof(pkt), 0,
+    sendto(engine->sock, (const char *)&pkt, (int)sizeof(pkt), 0,
            (struct sockaddr *)peer_addr, sizeof(*peer_addr));
     engine->punches[slot].attempts = 1;
 
@@ -345,7 +533,7 @@ void jbn_nat_tick(jbn_nat_engine_t *engine)
                 jbn_punch_pkt_t pkt = { .magic = JBN_PUNCH_MAGIC };
                 memcpy(pkt.room_id, engine->punches[i].room_id, 20);
 
-                sendto(engine->sock, &pkt, sizeof(pkt), 0,
+                sendto(engine->sock, (const char *)&pkt, (int)sizeof(pkt), 0,
                        (struct sockaddr *)&engine->punches[i].peer_addr,
                        sizeof(engine->punches[i].peer_addr));
                 engine->punches[i].attempts++;

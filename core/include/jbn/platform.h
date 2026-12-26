@@ -57,10 +57,68 @@
     #define jbn_closesocket close
 #endif
 
+/*
+ * ssize_t is not defined by MSVC.  MinGW provides it via <sys/types.h>.
+ */
+#if defined(JBN_PLATFORM_WINDOWS) && defined(_MSC_VER)
+    #include <basetsd.h>
+    typedef SSIZE_T ssize_t;
+#endif
+
+/*
+ * MSG_DONTWAIT is POSIX-only.  On Windows the sockets are set to
+ * non-blocking mode so flag 0 gives the same behaviour.
+ */
+#ifdef JBN_PLATFORM_WINDOWS
+    #ifndef MSG_DONTWAIT
+        #define MSG_DONTWAIT 0
+    #endif
+#endif
+
+/* Address family aliases */
+#define JBN_AF_INET   AF_INET
+#define JBN_AF_INET6  AF_INET6
+
+/*
+ * Unified socket address that holds either IPv4 or IPv6.
+ * Access through .sa_family to determine which member is active.
+ */
+typedef union jbn_sockaddr {
+    struct sockaddr         sa;
+    struct sockaddr_in      v4;
+    struct sockaddr_in6     v6;
+    struct sockaddr_storage ss;
+} jbn_sockaddr_t;
+
 int  jbn_net_init(void);
 void jbn_net_cleanup(void);
 int  jbn_socket_set_nonblocking(jbn_socket_t sock);
 int  jbn_socket_set_reuseaddr(jbn_socket_t sock);
+
+/*
+ * Create a non-blocking UDP socket bound to the given port.
+ * |family| is JBN_AF_INET or JBN_AF_INET6.
+ * Returns socket fd, or JBN_INVALID_SOCKET on failure.
+ */
+jbn_socket_t jbn_socket_udp_bind(int family, int port);
+
+/*
+ * Set IPV6_V6ONLY on an AF_INET6 socket so it does not also
+ * receive IPv4 traffic (needed for explicit dual-stack).
+ */
+int jbn_socket_set_v6only(jbn_socket_t sock);
+
+/*
+ * Convert a jbn_sockaddr_t to a human-readable string ("1.2.3.4:5678" or
+ * "[::1]:5678").  Returns |out| on success, NULL on failure.
+ */
+char *jbn_addr_to_string(const jbn_sockaddr_t *addr, char *out, size_t out_len);
+
+/*
+ * Parse "host:port" or "[host]:port" into a jbn_sockaddr_t.
+ * Returns 0 on success, -1 on parse error.
+ */
+int jbn_string_to_addr(const char *str, jbn_sockaddr_t *out);
 
 /* --- IPC path --- */
 
@@ -109,8 +167,14 @@ typedef enum jbn_log_level {
     JBN_LOG_ERROR,
 } jbn_log_level_t;
 
+#if defined(__GNUC__) || defined(__clang__)
+    #define JBN_PRINTF_FMT(a, b) __attribute__((format(printf, a, b)))
+#else
+    #define JBN_PRINTF_FMT(a, b)
+#endif
+
 void jbn_log(jbn_log_level_t level, const char *fmt, ...)
-    __attribute__((format(printf, 2, 3)));
+    JBN_PRINTF_FMT(2, 3);
 
 #define JBN_LOG_DEBUG(...) jbn_log(JBN_LOG_DEBUG, __VA_ARGS__)
 #define JBN_LOG_INFO(...)  jbn_log(JBN_LOG_INFO, __VA_ARGS__)

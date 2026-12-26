@@ -21,6 +21,14 @@
 #include <poll.h>
 #endif
 
+/*
+ * Windows Vista+ provides WSAPoll() with the same interface as POSIX poll().
+ * struct pollfd, POLLIN etc. are defined in <winsock2.h>.
+ */
+#ifdef JBN_PLATFORM_WINDOWS
+#define poll WSAPoll
+#endif
+
 static volatile int running = 1;
 
 static void sighandler(int sig)
@@ -100,16 +108,21 @@ static void handle_ipc_msg(void *ctx, int client_fd, const jbn_ipc_msg_t *msg)
 
     if (strcmp(cmd, "status") == 0) {
         const jbn_nat_info_t *nat_info = jbn_nat_info(d->nat);
+        int nodes6 = jbn_dht_good_nodes6(d->dht);
         char resp[512];
         snprintf(resp, sizeof(resp),
                  "{\"seq\":%u,\"status\":\"ok\","
                  "\"dht_nodes\":%d,"
+                 "\"dht_nodes6\":%d,"
                  "\"nat_type\":\"%s\","
+                 "\"ipv6\":%s,"
                  "\"version\":\"%s\","
                  "\"platform\":\"%s\"}",
                  seq,
                  jbn_dht_good_nodes(d->dht),
+                 nodes6,
                  jbn_nat_type_str(nat_info->type),
+                 nat_info->has_ipv6 ? "true" : "false",
                  JBN_VERSION_STRING,
                  JBN_PLATFORM_NAME);
         jbn_ipc_server_send(d->ipc, client_fd, seq, resp);
@@ -206,12 +219,19 @@ static void handle_ipc_msg(void *ctx, int client_fd, const jbn_ipc_msg_t *msg)
         const jbn_nat_info_t *ni = jbn_nat_info(d->nat);
         char ip_str[INET_ADDRSTRLEN] = "0.0.0.0";
         inet_ntop(AF_INET, &ni->public_addr.sin_addr, ip_str, sizeof(ip_str));
-        char resp[256];
+
+        char ip6_str[INET6_ADDRSTRLEN] = "::";
+        if (ni->has_ipv6)
+            inet_ntop(AF_INET6, &ni->public_addr6.sin6_addr, ip6_str, sizeof(ip6_str));
+
+        char resp[512];
         snprintf(resp, sizeof(resp),
                  "{\"seq\":%u,\"status\":\"ok\","
-                 "\"nat_type\":\"%s\",\"public_ip\":\"%s\",\"public_port\":%d}",
+                 "\"nat_type\":\"%s\",\"public_ip\":\"%s\",\"public_port\":%d,"
+                 "\"has_ipv6\":%s,\"public_ip6\":\"%s\"}",
                  seq, jbn_nat_type_str(ni->type),
-                 ip_str, ntohs(ni->public_addr.sin_port));
+                 ip_str, ntohs(ni->public_addr.sin_port),
+                 ni->has_ipv6 ? "true" : "false", ip6_str);
         jbn_ipc_server_send(d->ipc, client_fd, seq, resp);
 
     } else if (strcmp(cmd, "peers") == 0) {
@@ -262,6 +282,7 @@ static void sync_config_from_file(jbn_daemon_t *d)
     d->config.dht_port      = fc->dht_port;
     d->config.p2p_port      = fc->enet_port;
     d->config.nat_port      = fc->nat_port;
+    d->config.ipv6_enabled  = fc->ipv6_enabled;
     d->config.relay_enabled = fc->relay_enabled;
     d->config.relay_bw_cap  = fc->relay_bw_cap_kbps * 128; /* Kbps -> B/s */
     d->config.auto_inject   = fc->auto_update;
@@ -326,7 +347,15 @@ int main(int argc, char *argv[])
 
     /* DHT */
     d.dht = jbn_dht_create(&d.identity, d.config.dht_port);
-    if (!d.dht || jbn_dht_start(d.dht) != 0) {
+    if (!d.dht) {
+        JBN_LOG_ERROR("Failed to create DHT node");
+        return 1;
+    }
+    if (d.config.ipv6_enabled) {
+        jbn_dht_set_ipv6(d.dht, 1);
+        JBN_LOG_INFO("IPv6 dual-stack enabled");
+    }
+    if (jbn_dht_start(d.dht) != 0) {
         JBN_LOG_ERROR("Failed to start DHT on port %d", d.config.dht_port);
         return 1;
     }
@@ -337,7 +366,13 @@ int main(int argc, char *argv[])
 
     /* NAT */
     d.nat = jbn_nat_create(d.dht, d.config.nat_port);
-    if (!d.nat || jbn_nat_start(d.nat) != 0) {
+    if (!d.nat) {
+        JBN_LOG_ERROR("Failed to create NAT engine");
+        return 1;
+    }
+    if (d.config.ipv6_enabled)
+        jbn_nat_set_ipv6(d.nat, 1);
+    if (jbn_nat_start(d.nat) != 0) {
         JBN_LOG_ERROR("Failed to start NAT engine on port %d", d.config.nat_port);
         return 1;
     }
@@ -396,11 +431,11 @@ int main(int argc, char *argv[])
 
     /*
      * Main event loop.
-     * Polls: DHT socket, NAT socket, IPC listener + all IPC client fds.
+     * Polls: DHT socket(s), NAT socket(s), IPC listener + all IPC client fds.
      */
     while (running) {
-        /* Build pollfd array dynamically to include IPC clients + mDNS */
-        struct pollfd fds[4 + 8]; /* 4 fixed + up to 8 IPC clients */
+        /* Build pollfd array dynamically to include IPC clients + mDNS + IPv6 */
+        struct pollfd fds[6 + 8]; /* 6 fixed (4 base + 2 IPv6) + up to 8 IPC clients */
         int nfds = 0;
 
         int dht_idx = nfds;
@@ -422,6 +457,23 @@ int main(int argc, char *argv[])
         if (d.mdns && jbn_mdns_get_fd(d.mdns) >= 0) {
             mdns_idx = nfds;
             fds[nfds].fd = jbn_mdns_get_fd(d.mdns);
+            fds[nfds].events = POLLIN;
+            nfds++;
+        }
+
+        /* IPv6 sockets (only present when ipv6_enabled) */
+        int dht6_idx = -1;
+        if (jbn_dht_fd6(d.dht) >= 0) {
+            dht6_idx = nfds;
+            fds[nfds].fd = jbn_dht_fd6(d.dht);
+            fds[nfds].events = POLLIN;
+            nfds++;
+        }
+
+        int nat6_idx = -1;
+        if (jbn_nat_fd6(d.nat) >= 0) {
+            nat6_idx = nfds;
+            fds[nfds].fd = jbn_nat_fd6(d.nat);
             fds[nfds].events = POLLIN;
             nfds++;
         }
@@ -455,6 +507,14 @@ int main(int argc, char *argv[])
 
             if (mdns_idx >= 0 && (fds[mdns_idx].revents & POLLIN))
                 jbn_mdns_tick(d.mdns);
+
+            /* IPv6 sockets: drain via the same periodic/process handlers
+             * which internally check both sockets. */
+            if (dht6_idx >= 0 && (fds[dht6_idx].revents & POLLIN))
+                jbn_dht_periodic(d.dht, 0);
+
+            if (nat6_idx >= 0 && (fds[nat6_idx].revents & POLLIN))
+                jbn_nat_process(d.nat);
         }
 
         /* Tick DHT even when no data arrives */

@@ -53,6 +53,10 @@ typedef enum jbn_msg_type {
     JBN_MSG_MODULE_META      = 0x61,  /* Module metadata response (JSON) */
     JBN_MSG_MODULE_CHUNK     = 0x62,  /* Module data chunk */
     JBN_MSG_MODULE_COMPLETE  = 0x63,  /* Transfer complete acknowledgment */
+
+    /* Voice chat (ENet channel 3, unreliable) */
+    JBN_MSG_VOICE_DATA       = 0x70,  /* Encoded audio frame */
+    JBN_MSG_VOICE_STATE      = 0x71,  /* PTT start/stop notification */
 } jbn_msg_type_t;
 
 /* Common header for all control messages */
@@ -172,6 +176,18 @@ typedef struct jbn_msg_module_complete {
     char     title_id[16];
     uint32_t total_size;  /* Total file size for verification */
 } __attribute__((packed)) jbn_msg_module_complete_t;
+
+/* --- Voice chat payloads (channel 3, unreliable) --- */
+
+typedef struct jbn_msg_voice_data {
+    uint8_t  codec;       /* jbn_voice_codec_t: 0=PCM16, 1=Opus */
+    uint16_t sequence;    /* Per-sender sequence for reorder/loss detection */
+    /* Followed by encoded audio data: header.payload_len - 3 bytes */
+} __attribute__((packed)) jbn_msg_voice_data_t;
+
+typedef struct jbn_msg_voice_state {
+    uint8_t  talking;     /* 1=PTT start (talking), 0=PTT stop (silent) */
+} __attribute__((packed)) jbn_msg_voice_state_t;
 
 /* Helper functions */
 static inline void jbn_msg_init(jbn_msg_header_t *hdr, jbn_msg_type_t type,
