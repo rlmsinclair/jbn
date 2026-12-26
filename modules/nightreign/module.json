@@ -1,0 +1,20 @@
+{
+    "title_id": ["PPSA25380", "PPSA25381", "PPSA23083"],
+    "title": "Elden Ring Nightreign",
+    "version": "1.0.0",
+    "jbn_api_version": 1,
+    "hook_target": "NpMatching2",
+    "max_players": 3,
+    "features": ["coop", "matchmaking"],
+    "room_attrs": {
+        "password": {"type": "string", "max_len": 32},
+        "player_level": {"type": "uint32"},
+        "party_size": {"type": "uint32", "min": 1, "max": 3},
+        "run_type": {"type": "string", "max_len": 16},
+        "region_pref": {"type": "string", "max_len": 8},
+        "quest_active": {"type": "uint32"},
+        "class_selection": {"type": "uint32"},
+        "run_day": {"type": "uint32", "min": 1, "max": 3},
+        "boss_target": {"type": "uint32"}
+    }
+}

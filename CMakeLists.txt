@@ -26,6 +26,11 @@ else()
     set(JBN_BUILD_MODULES OFF)
 endif()
 
+# PC crossplay components (hook proxy, companion app, PC modules)
+if(JBN_TARGET_HOST)
+    option(JBN_BUILD_PC "Build PC crossplay components" ON)
+endif()
+
 # Core library (portable)
 add_subdirectory(core)
 
@@ -43,4 +48,8 @@ endif()
 
 if(JBN_BUILD_MODULES)
     add_subdirectory(modules)
+endif()
+
+if(JBN_BUILD_PC)
+    add_subdirectory(pc)
 endif()
